@@ -13,3 +13,6 @@ data/chroma/
 
 # macOS
 .DS_Store
+
+# Claude Code dev instructions — not part of the project
+CLAUDE.md
