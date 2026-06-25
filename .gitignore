@@ -5,8 +5,8 @@ __pycache__/
 *.pyo
 .python-version
 
-# Generated vector store — rebuilt by kb_build.py
-data/chroma/
+# Generated vector stores — rebuilt by each server's kb_build
+**/data/chroma/
 
 # Environment
 .env
