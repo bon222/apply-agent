@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.python-version
+
+# Generated vector store — rebuilt by kb_build.py
+data/chroma/
+
+# Environment
+.env
+
+# macOS
+.DS_Store
