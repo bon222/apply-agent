@@ -14,5 +14,10 @@ __pycache__/
 # macOS
 .DS_Store
 
-# Claude Code dev instructions — not part of the project
+# Archived Project 1 server — kept locally, superseded by server-profile/ + server-jobs/
+server1-profile-fit/
+
+# Dev/session artifacts — not part of the project
 CLAUDE.md
+.claude/
+applyagent-client/HANDOFF.md
