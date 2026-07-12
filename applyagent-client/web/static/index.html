@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ApplyAgent</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2430; --border:#2b3443;
+    --text:#e6edf3; --muted:#8b949e; --accent:#1f6feb; --accent2:#388bfd;
+    --green:#2ea043; --amber:#d29922; --red:#da3633; --paper:#f6f8fa;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+         background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:10px; padding:14px 20px;
+           border-bottom:1px solid var(--border); background:var(--panel); }
+  header h1 { font-size:17px; margin:0; font-weight:700; letter-spacing:.2px; }
+  header .sub { color:var(--muted); font-size:12px; }
+  .wrap { display:grid; grid-template-columns:320px 1fr; gap:0; height:calc(100vh - 57px); }
+  .col { overflow-y:auto; }
+  .left { border-right:1px solid var(--border); background:var(--panel); }
+  .right { padding:20px 26px; }
+
+  .apply { padding:16px 18px; border-bottom:1px solid var(--border); }
+  .apply label { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .row { display:flex; gap:8px; }
+  input[type=text], textarea {
+    width:100%; background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:8px; padding:9px 11px; font-size:13px; font-family:inherit; }
+  input[type=text]:focus, textarea:focus { outline:none; border-color:var(--accent); }
+  button { cursor:pointer; border:0; border-radius:8px; padding:9px 14px; font-weight:600;
+           font-size:13px; background:var(--accent); color:#fff; white-space:nowrap; }
+  button:hover { background:var(--accent2); }
+  button.ghost { background:transparent; border:1px solid var(--border); color:var(--text); }
+  button.ghost:hover { background:var(--panel2); }
+  button.green { background:var(--green); } button.amber { background:var(--amber); color:#111; }
+  button.red { background:var(--red); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+
+  .progress { font-size:12px; color:var(--muted); display:none; }
+  .progress.show { display:block; margin-top:12px; }
+  .stages { list-style:none; padding:0; margin:8px 0 0; }
+  .stages li { padding:3px 0 3px 22px; position:relative; color:var(--muted); }
+  .stages li.done::before { content:"✓"; color:var(--green); position:absolute; left:2px; }
+  .stages li.active { color:var(--text); }
+  .stages li.active::before { content:"◌"; color:var(--accent2); position:absolute; left:2px;
+    animation:spin 1.4s linear infinite; display:inline-block; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .list-head { display:flex; justify-content:space-between; align-items:center;
+    padding:12px 18px 8px; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.5px; }
+  .entry { padding:11px 18px; border-bottom:1px solid var(--border); cursor:pointer; }
+  .entry:hover { background:var(--panel2); }
+  .entry:hover .del { opacity:1; }
+  .entry.sel { background:var(--panel2); box-shadow:inset 3px 0 0 var(--accent); }
+  .entry-top { display:flex; justify-content:space-between; align-items:flex-start; gap:6px; }
+  .entry .pos { font-size:13.5px; font-weight:600; line-height:1.3; }
+  .entry .co { font-size:12.5px; color:var(--muted); margin:2px 0 6px; }
+  .entry .meta { display:flex; gap:8px; align-items:center; font-size:12px; color:var(--muted); }
+  .del { background:none; border:0; padding:2px 4px; font-size:14px; opacity:0; transition:opacity .15s;
+    color:var(--muted); border-radius:6px; }
+  .del:hover { background:#3d1516; color:#f85149; }
+
+  .badge { font-size:11px; font-weight:700; padding:2px 8px; border-radius:20px; white-space:nowrap; }
+  .b-pending_review { background:#3b2f00; color:#e3b341; }
+  .b-ready_to_submit { background:#03361a; color:#3fb950; }
+  .b-flagged { background:#3d1516; color:#f85149; }
+  .b-rejected { background:#30363d; color:#8b949e; }
+  .b-submitted { background:#0d2a4d; color:#58a6ff; }
+
+  .empty { color:var(--muted); padding:40px 20px; text-align:center; }
+  .detail-head { display:flex; justify-content:space-between; align-items:flex-start; gap:14px;
+    flex-wrap:wrap; margin-bottom:8px; }
+  .detail-head .title { font-size:20px; font-weight:700; }
+  .detail-head .co { color:var(--muted); font-size:14px; margin-top:2px; }
+  .detail-head a { color:var(--accent2); font-size:12px; word-break:break-all; }
+  .score { font-size:26px; font-weight:800; }
+  .guide { background:var(--panel2); border:1px solid var(--border); border-left:3px solid var(--accent);
+    border-radius:8px; padding:11px 14px; margin:12px 0; font-size:13px; color:var(--text); }
+  .guide.warn { border-left-color:var(--amber); }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin:14px 0 8px; }
+
+  details { border:1px solid var(--border); border-radius:8px; margin:14px 0; background:var(--panel); }
+  details summary { cursor:pointer; padding:10px 14px; font-weight:600; user-select:none; }
+  details .body { padding:0 16px 12px; }
+  .review-body { font-size:13px; }
+  .review-body table { border-collapse:collapse; width:100%; font-size:12px; }
+  .review-body th, .review-body td { border:1px solid var(--border); padding:5px 8px; text-align:left; }
+
+  .paper { background:var(--paper); color:#1a1a1a; border-radius:10px; padding:34px 40px;
+    margin-top:8px; box-shadow:0 4px 20px rgba(0,0,0,.4); }
+  .paper h3 { margin:.7em 0 .2em; }
+  .paper hr { border:none; border-top:1px solid #d0d7de; margin:1.2em 0; }
+  .paper a { color:#0969da; }
+  /* CV preview mirrors the print/PDF ruleset: Calibri, centred all-caps name, ruled headers */
+  .paper.cv { font:14px/1.4 Calibri,Candara,"Segoe UI",Optima,Arial,sans-serif; }
+  .paper.cv h1 { font-size:20px; font-weight:700; text-transform:uppercase; text-align:center;
+    letter-spacing:.5px; margin:0 0 3px; }
+  .paper.cv h1 + p { text-align:center; margin:0 0 10px; }
+  .paper.cv h2 { font-size:15px; font-weight:700; text-transform:uppercase;
+    border-bottom:2px solid #333; padding-bottom:3px; margin:16px 0 7px; }
+  .paper.cv ul { margin:5px 0 5px 18px; } .paper.cv li { margin:2px 0; }
+  /* Cover letter preview: business-letter serif */
+  .paper.letter { font:15px/1.65 Georgia,"Times New Roman",serif; }
+  .paper.letter h1,.paper.letter h2 { font-size:15px; }
+  .paper.letter p { margin:0 0 12px; }
+  .paper-label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.5px; margin:20px 0 0; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--green);
+    color:#fff; padding:10px 18px; border-radius:8px; font-weight:600; opacity:0; transition:opacity .2s;
+    pointer-events:none; z-index:50; }
+  .toast.show { opacity:1; } .toast.err { background:var(--red); }
+
+  /* ---- profile editor ---- */
+  .pf h2 { font-size:15px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted);
+    border-bottom:1px solid var(--border); padding-bottom:6px; margin:26px 0 12px; display:flex;
+    justify-content:space-between; align-items:center; }
+  .pf h2 button { padding:4px 10px; font-size:12px; }
+  .pf-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; }
+  .pf label { display:block; font-size:11.5px; color:var(--muted); margin:0 0 4px; }
+  .pf label .req { color:var(--red); }
+  .pf .field { margin-bottom:2px; }
+  .pf textarea { resize:vertical; min-height:64px; }
+  .pf-card { background:var(--panel); border:1px solid var(--border); border-radius:10px;
+    padding:14px 16px 12px; margin:0 0 12px; }
+  .pf-card .rm { float:right; background:none; border:0; color:var(--muted); font-size:13px; padding:2px 6px; }
+  .pf-card .rm:hover { color:#f85149; background:#3d1516; border-radius:6px; }
+  .pf-save { position:sticky; bottom:0; background:var(--bg); padding:14px 0 18px; margin-top:10px;
+    border-top:1px solid var(--border); display:flex; gap:10px; align-items:center; }
+  .pf-hint { color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎯 ApplyAgent</h1>
+  <span class="sub">draft → review → approve · a human confirms every submission</span>
+  <button class="ghost" style="margin-left:auto" onclick="showProfile()">👤 My profile</button>
+</header>
+
+<div class="wrap">
+  <div class="col left">
+    <div class="apply">
+      <label for="url">Apply to a job posting</label>
+      <div class="row">
+        <input type="text" id="url" placeholder="https://…  (paste a job URL)" autocomplete="off">
+        <button id="go" onclick="startApply()">Apply</button>
+      </div>
+      <div class="progress" id="progress">
+        <div id="progress-msg">Working…</div>
+        <ul class="stages" id="stages"></ul>
+      </div>
+    </div>
+    <div class="list-head"><span>Applications</span>
+      <button class="ghost" style="padding:4px 10px" onclick="loadEntries()">↻</button></div>
+    <div id="entries"></div>
+  </div>
+
+  <div class="col right" id="detail"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const APPLY_STAGES = [
+  ["fetching","Fetching job posting"], ["reading","Identifying company & role"],
+  ["scoring","Scoring fit"], ["evidence","Retrieving evidence"],
+  ["drafting","Drafting documents"], ["reviewing","Reviewing draft"],
+  ["recording","Saving for review"], ["done","Ready for review"],
+];
+const REVISE_STAGES = [
+  ["drafting","Applying your changes"], ["reviewing","Re-reviewing draft"],
+  ["recording","Saving revised draft"], ["done","Done"],
+];
+let selected = null;
+
+function emptyDetail(){ return `<div class="empty">Paste a job URL on the left and click <b>Apply</b>.<br>
+  ApplyAgent will fetch it, score your fit, and — if it's a good match —
+  draft a résumé + cover letter for you to review here.</div>`; }
+function toast(msg, err=false){ const t=document.getElementById('toast');
+  t.textContent=msg; t.className='toast show'+(err?' err':''); setTimeout(()=>t.className='toast',2400); }
+async function jget(u){ const r=await fetch(u); if(!r.ok) throw new Error((await r.json()).detail||r.status); return r.json(); }
+async function jpost(u,body){ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},
+  body:body?JSON.stringify(body):null}); if(!r.ok) throw new Error((await r.json()).detail||r.status); return r.json(); }
+
+function stagesHtml(stages, active){
+  const ai=stages.findIndex(s=>s[0]===active);
+  return stages.map((s,i)=>{ let cls=''; if(active==='done'||(ai>=0&&i<ai)) cls='done'; else if(i===ai) cls='active';
+    return `<li class="${cls}">${s[1]}</li>`; }).join('');
+}
+
+// ---- apply pipeline ----
+async function startApply(){
+  const url=document.getElementById('url').value.trim();
+  if(!url){ toast('Enter a URL first',true); return; }
+  const go=document.getElementById('go'); go.disabled=true;
+  document.getElementById('progress').className='progress show';
+  document.getElementById('stages').innerHTML=stagesHtml(APPLY_STAGES,'queued');
+  document.getElementById('progress-msg').textContent='Working…';
+  try{ const {run_id}=await jpost('/api/apply',{url}); pollApply(run_id, go); }
+  catch(e){ toast('Failed: '+e.message,true); go.disabled=false; }
+}
+async function pollApply(run_id, go){
+  try{
+    const run=await jget('/api/runs/'+run_id);
+    document.getElementById('progress-msg').textContent=run.message||'Working…';
+    document.getElementById('stages').innerHTML=stagesHtml(APPLY_STAGES, run.stage);
+    if(run.status==='running'){ setTimeout(()=>pollApply(run_id,go),1200); return; }
+    go.disabled=false;
+    if(run.status==='error'){ toast('Error: '+run.error,true);
+      document.getElementById('progress').className='progress'; return; }
+    const res=run.result;
+    setTimeout(()=>{ document.getElementById('progress').className='progress'; },1400);
+    document.getElementById('url').value='';
+    await loadEntries();
+    if(res.entry_id) selectEntry(res.entry_id);
+    toast(res.status==='pending_review'?'Draft ready — review it below'
+      :'Flagged: '+(res.rating||'poor fit')+' — recorded, not applied');
+  }catch(e){ toast('Error: '+e.message,true); go.disabled=false; }
+}
+
+// ---- entries list (by position / company / status) ----
+async function loadEntries(){
+  const data=await jget('/api/entries');
+  const el=document.getElementById('entries');
+  const entries=(data.entries||[]).slice().reverse();
+  if(!entries.length){ el.innerHTML='<div class="empty">No applications yet.</div>'; return; }
+  el.innerHTML=entries.map(e=>{
+    const sc=(typeof e.score==='number')?Math.round(e.score*100)+'%':'—';
+    const pos=e.position||'(role not identified)';
+    const co=e.company&&e.company!=='Unknown'?e.company:'';
+    return `<div class="entry ${e.entry_id===selected?'sel':''}" onclick="selectEntry('${e.entry_id}')">
+      <div class="entry-top"><div class="pos">${escapeHtml(pos)}</div>
+        <button class="del" title="Delete" onclick="event.stopPropagation();delEntry('${e.entry_id}')">🗑</button></div>
+      <div class="co">${escapeHtml(co||'—')}</div>
+      <div class="meta"><span class="badge b-${e.status}">${label(e.status)}</span>
+        <span>fit ${sc}</span></div></div>`;
+  }).join('');
+}
+async function delEntry(id){
+  if(!confirm('Delete this application permanently?')) return;
+  try{ const r=await fetch('/api/entries/'+id,{method:'DELETE'}); if(!r.ok) throw new Error();
+    toast('Deleted');
+    if(selected===id){ selected=null; document.getElementById('detail').innerHTML=emptyDetail(); }
+    loadEntries();
+  }catch(e){ toast('Delete failed',true); }
+}
+
+// ---- detail ----
+async function selectEntry(id){
+  selected=id;
+  const d=await jget('/api/entries/'+id);
+  renderDetail(d); await loadEntries();
+}
+function renderDetail(d){
+  const e=d.entry, st=e.status;
+  const sc=(typeof e.score==='number')?Math.round(e.score*100)+'%':'—';
+  const pos=e.position||'(role not identified)';
+  const co=e.company&&e.company!=='Unknown'?e.company:'';
+  let guide='', actions='', paper='';
+
+  if(st==='pending_review'){
+    guide=`<div class="guide">📝 <b>Draft ready for your review.</b> Read the document below,
+      check the reviewer's audit, then <b>Approve</b>, <b>Request changes</b> (an agent redoes it),
+      or <b>Reject</b>. Nothing is submitted for you.</div>`;
+    actions=`<div class="actions">
+      <button class="green" onclick="act('${e.entry_id}','approve')">✓ Approve</button>
+      <button class="amber" onclick="startRevise()">✎ Request changes</button>
+      <button class="red" onclick="act('${e.entry_id}','reject')">✕ Reject</button>
+      <button class="ghost" onclick="openPrint('${e.entry_id}','resume')">⤓ CV (PDF)</button>
+      <button class="ghost" onclick="openPrint('${e.entry_id}','cover_letter')">⤓ Cover letter (PDF)</button></div>`;
+  } else if(st==='ready_to_submit'){
+    guide=`<div class="guide">✅ <b>Approved — ready to submit.</b> Open the posting, paste in the
+      résumé + cover letter below, and submit it yourself. Then mark it submitted.</div>`;
+    actions=`<div class="actions">
+      <button onclick="openPrint('${e.entry_id}','resume')">⤓ CV (PDF)</button>
+      <button onclick="openPrint('${e.entry_id}','cover_letter')">⤓ Cover letter (PDF)</button>
+      <a href="${escapeHtml(e.job_url)}" target="_blank"><button class="ghost">↗ Open posting</button></a>
+      <button class="amber" onclick="startRevise()">✎ Request changes</button>
+      <button class="ghost" onclick="act('${e.entry_id}','submitted')">Mark submitted</button></div>`;
+  } else if(st==='flagged'){
+    guide=`<div class="guide warn">⚑ <b>Flagged — not applied.</b> ${escapeHtml(e.reason||'')}<br>
+      Recorded for your records; no documents were drafted.</div>`;
+  } else if(st==='rejected'){
+    guide=`<div class="guide">🗑 <b>Rejected.</b> This draft was discarded. Re-run Apply on the URL
+      for a fresh draft, or delete it from the list.</div>`;
+  } else if(st==='submitted'){
+    guide=`<div class="guide">📮 <b>Submitted</b> (by you). Nice.</div>`;
+  }
+
+  if(d.resume_html) paper+=`<div class="paper-label">Résumé / CV</div>
+    <div class="paper cv">${d.resume_html}</div>`;
+  if(d.cover_letter_html) paper+=`<div class="paper-label">Cover letter</div>
+    <div class="paper letter">${d.cover_letter_html}</div>`;
+  if(d.coverage_notes_html) paper+=`<details style="margin-top:14px"><summary>📋 Coverage notes</summary>
+    <div class="body review-body">${d.coverage_notes_html}</div></details>`;
+  const review = d.review_html ? `<details><summary>🔍 Reviewer audit (fabrication check)</summary>
+    <div class="body review-body">${d.review_html}</div></details>` : '';
+
+  document.getElementById('detail').innerHTML=`
+    <div class="detail-head">
+      <div><div class="title">${escapeHtml(pos)}</div>
+        <div class="co">${escapeHtml(co||'Company not identified')}</div>
+        <div style="margin-top:6px"><span class="badge b-${st}">${label(st)}</span>
+          <span style="color:var(--muted);font-size:12px"> · ${e.entry_id} · ${escapeHtml(e.rating||'')}</span></div>
+        <a href="${escapeHtml(e.job_url)}" target="_blank">${escapeHtml(e.job_url||'')}</a></div>
+      <div style="text-align:right"><div class="score">${sc}</div>
+        <div style="color:var(--muted);font-size:11px">fit score</div></div>
+    </div>
+    ${guide}${actions}${review}
+    <div id="revisebox"></div>
+    ${paper}`;
+}
+
+async function act(id, action){
+  if(action==='reject' && !confirm('Reject and discard this draft?')) return;
+  try{ await jpost('/api/entries/'+id+'/'+action);
+    toast(action==='approve'?'Approved — ready to submit':action==='reject'?'Rejected'
+      :action==='submitted'?'Marked submitted':'Done');
+    selectEntry(id);
+  }catch(e){ toast('Failed: '+e.message,true); }
+}
+function openPrint(id, doc){ window.open('/api/entries/'+id+'/print/'+doc,'_blank'); }
+
+// ---- natural-language revise (agent redoes the application) ----
+function startRevise(){
+  document.getElementById('revisebox').innerHTML=`
+    <div class="guide">Describe the change in plain English — an agent redoes the whole application,
+      keeping every claim grounded in your profile. Examples: “make the cover letter shorter and more
+      enthusiastic”, “emphasise my ML-evaluation and Python work”, “drop anything about 7 years of
+      experience”.</div>
+    <textarea id="revise-input" rows="3" placeholder="What should change?"></textarea>
+    <div class="actions"><button class="amber" id="revise-go" onclick="submitRevise()">↻ Revise application</button>
+      <button class="ghost" onclick="selectEntry(selected)">Cancel</button></div>
+    <div class="progress" id="revise-progress"><ul class="stages" id="revise-stages"></ul></div>`;
+  document.getElementById('revisebox').scrollIntoView({behavior:'smooth'});
+  document.getElementById('revise-input').focus();
+}
+async function submitRevise(){
+  const instruction=document.getElementById('revise-input').value.trim();
+  if(!instruction){ toast('Describe the change first',true); return; }
+  document.getElementById('revise-go').disabled=true;
+  document.getElementById('revise-progress').className='progress show';
+  document.getElementById('revise-stages').innerHTML=stagesHtml(REVISE_STAGES,'queued');
+  try{ const {run_id}=await jpost('/api/entries/'+selected+'/revise',{instruction}); pollRevise(run_id); }
+  catch(e){ toast('Failed: '+e.message,true); }
+}
+async function pollRevise(run_id){
+  try{
+    const run=await jget('/api/runs/'+run_id);
+    const st=document.getElementById('revise-stages'); if(st) st.innerHTML=stagesHtml(REVISE_STAGES, run.stage);
+    if(run.status==='running'){ setTimeout(()=>pollRevise(run_id),1200); return; }
+    if(run.status==='error'){ toast('Error: '+run.error,true); return; }
+    toast('Revised — review the new draft'); selectEntry(selected);
+  }catch(e){ toast('Error: '+e.message,true); }
+}
+
+// ---- profile editor (structured KB — saved via the profile agent, a gated write) ----
+let profileDoc=null, profileKb=0;
+const lines=t=>(t||'').split('\n').map(s=>s.trim()).filter(Boolean);
+const esc=s=>escapeHtml(s==null?'':String(s));
+
+async function showProfile(){
+  selected=null; await loadEntries();
+  try{ const data=await jget('/api/profile');
+    profileDoc=data.profile; profileKb=data.kb_chunks||0; renderProfileForm(data.meta||{});
+  }catch(e){ toast('Could not load profile: '+e.message,true); }
+}
+
+function fld(dp,label_,val,req=false,ph=''){
+  return `<div class="field"><label>${label_}${req?' <span class="req">*</span>':''}</label>
+    <input type="text" data-p="${dp}" value="${esc(val)}" placeholder="${esc(ph)}"></div>`;
+}
+function efld(f,label_,val,req=false,wide=false){
+  return `<div class="field"${wide?' style="grid-column:1/-1"':''}><label>${label_}${req?' <span class="req">*</span>':''}</label>
+    <input type="text" data-f="${f}" value="${esc(val)}"></div>`;
+}
+function earea(f,label_,arr,hint){
+  return `<div class="field" style="grid-column:1/-1"><label>${label_} <span class="pf-hint">(${hint})</span></label>
+    <textarea data-f="${f}" rows="4">${esc((arr||[]).join('\n'))}</textarea></div>`;
+}
+
+const ENTRY_TPL={
+  experience:{title:'',company:'',location:'',start:'',end:'',bullets:[]},
+  education:{institution:'',degree:'',field:'',start:'',end:'',grade:'',details:[]},
+  projects:{name:'',dates:'',tech:[],links:[],bullets:[]},
+};
+
+function entryCard(sec,e,i){
+  let body='';
+  if(sec==='experience') body=efld('title','Job title',e.title,true)+efld('company','Company',e.company,true)
+    +efld('location','Location',e.location)+efld('start','Start (e.g. Aug 2024)',e.start)
+    +efld('end','End (or "present")',e.end)
+    +earea('bullets','What you did there',e.bullets,'one per line — the CV maker turns these into bullet points');
+  else if(sec==='education') body=efld('institution','Institution',e.institution,true)
+    +efld('degree','Degree',e.degree,true)+efld('field','Field of study',e.field)
+    +efld('start','Start',e.start)+efld('end','End',e.end)+efld('grade','Grade / GPA / honours',e.grade)
+    +earea('details','Details',e.details,'one per line: coursework, awards, activities, TA roles…');
+  else body=efld('name','Project name',e.name,true)+efld('dates','Dates',e.dates)
+    +efld('tech','Tech / stack',(e.tech||[]).join(', '),false,true)
+    +efld('links','Links',(e.links||[]).join(', '),false,true)
+    +earea('bullets','What it is / what you built',e.bullets,'one per line');
+  return `<div class="pf-card" data-sec="${sec}" data-i="${i}">
+    <button class="rm" title="Remove" onclick="rmEntry('${sec}',${i})">✕ remove</button>
+    <div class="pf-grid">${body}</div></div>`;
+}
+
+function renderProfileForm(meta){
+  const p=profileDoc.personal||{};
+  const secHtml=sec=>(profileDoc[sec]||[]).map((e,i)=>entryCard(sec,e,i)).join('')||
+    `<div class="pf-hint" style="margin-bottom:10px">Nothing here yet — add one.</div>`;
+  document.getElementById('detail').innerHTML=`
+  <div class="pf" id="pf">
+    <div class="detail-head"><div><div class="title">👤 My profile</div>
+      <div class="co">The single source of truth for every CV — saving re-embeds the knowledge base
+      (${profileKb} chunks${meta.total_years_experience!=null?` · ${meta.total_years_experience}y experience`:''}${meta.highest_degree?` · ${meta.highest_degree}`:''}).</div></div>
+      <button class="ghost" onclick="document.getElementById('detail').innerHTML=emptyDetail()">← Back</button></div>
+
+    <h2>Personal <span class="pf-hint">name + email are required</span></h2>
+    <div class="pf-grid">
+      ${fld('name','Full name',p.name,true)}${fld('email','Email',p.email,true)}
+      ${fld('phone','Phone',p.phone)}${fld('location','Location',p.location)}
+      ${fld('linkedin','LinkedIn',p.linkedin)}${fld('github','GitHub',p.github)}
+      ${fld('website','Website',p.website)}
+      ${fld('years_experience','Years of experience (optional)',p.years_experience??'',false,'derived from dates if empty')}
+      <div class="field" style="grid-column:1/-1"><label>Professional summary</label>
+        <textarea data-p="summary" rows="3">${esc(p.summary)}</textarea></div>
+      <div class="field" style="grid-column:1/-1"><label>Interests & hobbies <span class="pf-hint">(one per line — gives cover letters personality)</span></label>
+        <textarea id="pf-interests" rows="4">${esc((p.interests||[]).join('\n'))}</textarea></div>
+    </div>
+
+    <h2>Skills <span class="pf-hint">one per line — a short "skill — context" line works best</span></h2>
+    <textarea id="pf-skills" rows="8">${esc((profileDoc.skills||[]).join('\n'))}</textarea>
+
+    <h2>Experience <button onclick="addEntry('experience')">+ Add role</button></h2>${secHtml('experience')}
+    <h2>Education <button onclick="addEntry('education')">+ Add education</button></h2>${secHtml('education')}
+    <h2>Projects <button onclick="addEntry('projects')">+ Add project</button></h2>${secHtml('projects')}
+
+    <div class="pf-save">
+      <button class="green" id="pf-save-btn" onclick="saveProfile()">💾 Save profile</button>
+      <span class="pf-hint">Saving replaces the whole profile and re-embeds it locally (Ollama) — nothing leaves your machine.</span>
+    </div>
+  </div>`;
+}
+
+function collectProfile(){
+  const doc={personal:{},skills:lines(document.getElementById('pf-skills').value),
+             experience:[],education:[],projects:[]};
+  document.querySelectorAll('#pf [data-p]').forEach(el=>{ doc.personal[el.dataset.p]=el.value.trim(); });
+  doc.personal.interests=lines(document.getElementById('pf-interests').value);
+  const y=doc.personal.years_experience;
+  doc.personal.years_experience=(y===''||y==null||isNaN(Number(y)))?null:Number(y);
+  document.querySelectorAll('#pf .pf-card').forEach(card=>{
+    const sec=card.dataset.sec, e={};
+    card.querySelectorAll('[data-f]').forEach(el=>{
+      const f=el.dataset.f;
+      if(f==='bullets'||f==='details') e[f]=lines(el.value);
+      else if(f==='tech'||f==='links') e[f]=el.value.split(',').map(s=>s.trim()).filter(Boolean);
+      else e[f]=el.value.trim();
+    });
+    doc[sec].push(e);
+  });
+  return doc;
+}
+function addEntry(sec){ profileDoc=collectProfile();
+  profileDoc[sec].push(JSON.parse(JSON.stringify(ENTRY_TPL[sec]))); renderProfileForm({}); }
+function rmEntry(sec,i){ if(!confirm('Remove this entry?')) return;
+  profileDoc=collectProfile(); profileDoc[sec].splice(i,1); renderProfileForm({}); }
+
+async function saveProfile(){
+  profileDoc=collectProfile();
+  if(!profileDoc.personal.name||!profileDoc.personal.email){
+    toast('Name and email are required',true); return; }
+  const btn=document.getElementById('pf-save-btn');
+  btn.disabled=true; btn.textContent='Re-embedding…';
+  try{
+    const r=await fetch('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({profile:profileDoc})});
+    if(!r.ok) throw new Error((await r.json()).detail||r.status);
+    const res=await r.json();
+    profileKb=res.chunks||profileKb;
+    toast(`Profile saved — ${res.chunks} chunks re-embedded`);
+    renderProfileForm(res.meta||{});
+  }catch(e){ toast('Save failed: '+e.message,true); }
+  finally{ const b=document.getElementById('pf-save-btn'); if(b){ b.disabled=false; b.textContent='💾 Save profile'; } }
+}
+
+// ---- utils ----
+function label(s){ return ({pending_review:'Pending review',ready_to_submit:'Ready to submit',
+  flagged:'Flagged',rejected:'Rejected',submitted:'Submitted'})[s]||s; }
+function escapeHtml(s){ return (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+document.getElementById('url').addEventListener('keydown',e=>{ if(e.key==='Enter') startApply(); });
+document.getElementById('detail').innerHTML=emptyDetail();
+loadEntries();
+</script>
+</body>
+</html>

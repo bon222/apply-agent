@@ -1,0 +1,7 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+applyagent.log
+tracker_db.json
+tracker_db.json.tmp

@@ -1,0 +1,80 @@
+"""Central config: loads .env + the server registry, and holds the approval /
+logging rules. Nothing in the client hardcodes a URL, path, or model name — it
+all resolves through here (spec: "config-driven").
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Everything resolves relative to this directory (the client root), so the app
+# runs the same no matter what CWD you launch `python -m app.cli` from.
+CLIENT_ROOT = Path(__file__).resolve().parent
+
+# --- Approval policy (EDIT ME) -------------------------------------------------
+# Writes require a human y/N; reads run automatically. Matched against the *raw*
+# (un-namespaced) tool name, so it works across any server.
+WRITE_PREFIXES: tuple[str, ...] = ("create_", "update_", "delete_")
+READ_PREFIXES: tuple[str, ...] = ("fetch_", "score_", "query_", "get_", "list_", "read_")
+
+
+@dataclass
+class Config:
+    root: Path
+    llm_base_url: str
+    llm_api_key: str
+    llm_model: str
+    fit_threshold: float
+    registry: dict = field(default_factory=dict)
+    write_prefixes: tuple[str, ...] = WRITE_PREFIXES
+    read_prefixes: tuple[str, ...] = READ_PREFIXES
+    auto_approve: bool = False
+    log_file: Path = CLIENT_ROOT / "applyagent.log"
+
+
+def _load_registry(root: Path) -> dict:
+    path = root / "mcp_servers.json"
+    if not path.exists():
+        raise FileNotFoundError(f"registry not found: {path}")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    servers = data.get("servers", data)  # accept either {"servers": {...}} or a bare map
+    if not isinstance(servers, dict) or not servers:
+        raise ValueError(f"{path} has no servers")
+    return servers
+
+
+def load_config() -> Config:
+    load_dotenv(CLIENT_ROOT / ".env")
+
+    base_url = os.environ.get("LLM_BASE_URL", "").strip()
+    model = os.environ.get("LLM_MODEL", "").strip()
+    if not base_url or not model:
+        raise RuntimeError(
+            "LLM_BASE_URL and LLM_MODEL must be set. Run `cp .env.example .env` "
+            "and fill them in (see .env.example)."
+        )
+
+    try:
+        threshold = float(os.environ.get("FIT_THRESHOLD", "0.7"))
+    except ValueError as e:
+        raise RuntimeError(f"FIT_THRESHOLD must be a number: {e}") from e
+
+    log_file = Path(os.environ.get("LOG_FILE", "applyagent.log"))
+    if not log_file.is_absolute():
+        log_file = CLIENT_ROOT / log_file
+
+    return Config(
+        root=CLIENT_ROOT,
+        llm_base_url=base_url,
+        llm_api_key=os.environ.get("LLM_API_KEY", "").strip() or "not-needed",
+        llm_model=model,
+        fit_threshold=threshold,
+        registry=_load_registry(CLIENT_ROOT),
+        auto_approve=os.environ.get("AUTO_APPROVE", "0").strip().lower() in ("1", "true", "yes"),
+        log_file=log_file,
+    )

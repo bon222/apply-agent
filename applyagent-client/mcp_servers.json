@@ -1,0 +1,24 @@
+{
+  "servers": {
+    "profile": {
+      "transport": "http",
+      "url": "http://127.0.0.1:8001/mcp",
+      "enabled": true,
+      "description": "Profile server — structured profile (read/write), KB retrieval, ATS scoring, cv://guidelines, draft/review prompts. Started separately (needs Ollama for embeddings)."
+    },
+    "jobs": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["../server-jobs/jobs_server.py"],
+      "enabled": true,
+      "description": "Jobs server — job-posting fetch (the only server with general network access). Launched by the client."
+    },
+    "tracker": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["servers/tracker_stub.py"],
+      "enabled": true,
+      "description": "Tracker stub — application state. Swap for the real server later, no client changes."
+    }
+  }
+}

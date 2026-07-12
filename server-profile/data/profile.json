@@ -1,0 +1,306 @@
+{
+  "personal": {
+    "name": "Alex Chen",
+    "email": "alex.chen.ds@gmail.com",
+    "phone": "(415) 555-0142",
+    "location": "San Francisco, CA",
+    "linkedin": "linkedin.com/in/alexchen-ds",
+    "github": "github.com/alexchen-ml",
+    "website": "alexchen.dev",
+    "summary": "Data scientist on Stripe's Fraud & Risk ML team. Ships production fraud models end-to-end (LightGBM, PyTorch, Kafka/Flink real-time features). ACL workshop co-author from UCSD NLP Lab; Magna Cum Laude CS grad on the ML track.",
+    "years_experience": 2.0,
+    "interests": [
+      "Bouldering and indoor climbing — competes in local gym leagues, values the problem-solving parallels with debugging",
+      "Home cooking, especially Sichuan food — hosts a monthly dinner for friends and coworkers",
+      "Writing technical blog posts that explain ML concepts from scratch (Tiny Transformer post: 1,200+ reads)",
+      "Mentoring students — TA'd two courses at UCSD and currently mentors a junior analyst at Stripe",
+      "Competitive programming and Kaggle competitions (top 12% in IEEE-CIS Fraud Detection)"
+    ]
+  },
+  "skills": [
+    "Python — primary language, used professionally and in all personal projects since 2019",
+    "SQL — advanced; window functions, CTEs, query optimisation, execution plan analysis",
+    "TypeScript and JavaScript — frontend projects (React, React Native) and open-source contributions",
+    "Supervised learning: gradient boosting (LightGBM, XGBoost), random forests, logistic regression, neural networks",
+    "Deep learning: CNNs, RNNs, attention mechanisms, transformers",
+    "NLP: text classification, fine-tuning BERT/RoBERTa, sentence embeddings, SHAP explanations for text",
+    "Computer vision: object detection (YOLOv5), CLIP-based vision-language models",
+    "Recommendation systems: collaborative filtering, matrix factorisation, Faiss for ANN search",
+    "Graph ML: graph neural networks (GraphSAGE, GCN) with PyTorch Geometric; NetworkX",
+    "Anomaly detection: statistical methods (z-score, IQR, seasonal decomposition), isolation forest",
+    "Model explainability: SHAP (tabular and text), LIME, attention visualisation",
+    "PyTorch — primary deep learning framework; training loops, custom datasets, distributed training basics",
+    "HuggingFace Transformers — fine-tuning, tokenisation, PEFT/LoRA",
+    "scikit-learn — classical ML, pipelines, model evaluation",
+    "LightGBM and XGBoost — production gradient boosting; feature importance, early stopping",
+    "ONNX Runtime — model export and optimised inference serving",
+    "sentence-transformers and Chroma — semantic embeddings, local vector search, RAG prototyping",
+    "Kafka — real-time event streaming; producer/consumer patterns, topic design",
+    "Apache Flink — stateful stream processing; windowing, keyed streams",
+    "Apache Spark — distributed data processing with PySpark; large-scale feature engineering at Stripe",
+    "Airflow — DAG authoring, scheduling, dependency management",
+    "dbt — SQL transformation layer; models, tests, documentation, CI integration",
+    "Redis — low-latency feature serving and caching",
+    "PostgreSQL — schema design, indexing, partitioning, query optimisation",
+    "Snowflake — cloud data warehouse; used extensively at Brex and Stripe",
+    "FastAPI — primary Python web framework; async endpoints, dependency injection",
+    "MCP (Model Context Protocol) — building tool/resource/prompt servers for LLM agent systems",
+    "Docker — containerising services; multi-stage builds, docker-compose",
+    "Kubernetes — deploying and scaling services; Helm charts; used in capstone and at Stripe",
+    "GitHub Actions — CI/CD pipelines; linting, testing, Docker build and push",
+    "Google Cloud Platform — Vertex AI, GCS, Cloud Run (Figma internship)",
+    "Looker — dashboards and LookML development; used at Brex and Stripe",
+    "Evidently AI — ML model monitoring, data drift detection",
+    "Weights & Biases and MLflow — experiment tracking, model registry",
+    "Presenting technical findings to non-technical stakeholders (VP-level at Stripe)",
+    "Cross-functional collaboration with product, design, and operations teams",
+    "Agile / sprint-based delivery; contributor and informal tech lead",
+    "Mentoring: TA for two university courses, mentors a junior analyst at Stripe"
+  ],
+  "experience": [
+    {
+      "title": "Data Scientist",
+      "company": "Stripe",
+      "location": "San Francisco, CA",
+      "start": "Aug 2024",
+      "end": "present",
+      "bullets": [
+        "Builds, deploys, and maintains ML models detecting fraudulent card transactions in real time on the Fraud & Risk ML team (8 DS, 6 MLE)",
+        "Designed and shipped a LightGBM gradient-boosting ensemble for card-present fraud detection, replacing a rules-based system; AUC improved from 0.91 to 0.947",
+        "Reduced false positive rate by 23% on the consumer card portfolio, saving an estimated $2.1M annually in unnecessary transaction declines",
+        "Built a real-time feature pipeline on Kafka and Flink processing 15 million transaction events per day with p99 latency under 80ms",
+        "Implemented a Redis feature-store layer for low-latency feature serving during model inference",
+        "Led a quarter-long project detecting merchant-side collusion fraud using graph-based anomaly detection (PyTorch Geometric / GraphSAGE); approved by the VP of Risk for productionisation",
+        "Owns model monitoring dashboards in Looker; set up automated drift alerts with Evidently AI",
+        "Mentors one junior analyst on Python best practices and ML fundamentals",
+        "Stack: Python, LightGBM, PyTorch, Kafka, Flink, Spark, Redis, Snowflake, dbt, MLflow, Kubernetes, Docker, Looker"
+      ]
+    },
+    {
+      "title": "Machine Learning Engineer Intern",
+      "company": "Figma",
+      "location": "San Francisco, CA",
+      "start": "Jun 2023",
+      "end": "Sep 2023",
+      "bullets": [
+        "Built ML-powered design component recommendation on the Design Intelligence team — suggesting relevant Figma components from the surrounding design context",
+        "Fine-tuned a CLIP-based vision-language model to embed component screenshots and semantic labels into a shared vector space",
+        "Built a Faiss nearest-neighbour retrieval layer serving component recommendations at under 20ms per query",
+        "Shipped the feature to 5% of Pro users in an A/B test; measured a 14% increase in component reuse rate versus control",
+        "Received a return offer; wrote a post-internship technical write-up adopted into the team's onboarding docs",
+        "Stack: Python, PyTorch, CLIP, Faiss, FastAPI, Docker, GCP (Vertex AI, GCS), MLflow"
+      ]
+    },
+    {
+      "title": "Data Science Intern",
+      "company": "Brex",
+      "location": "Remote / San Francisco, CA",
+      "start": "Jun 2022",
+      "end": "Sep 2022",
+      "bullets": [
+        "Built a customer churn prediction model for Brex's SMB card product; XGBoost reached AUC 0.84 on holdout and was deployed to production at end of internship",
+        "Explored 18 months of transaction and product-usage data in Snowflake; identified three previously untracked leading indicators of churn",
+        "Designed an intervention playbook with the customer success team triggered by churn probability scores",
+        "Built a customer health score dashboard in Looker consumed daily by account managers",
+        "Presented results to the Data Science Director and Head of Customer Success",
+        "Stack: Python, pandas, scikit-learn, XGBoost, Snowflake, dbt, Looker, Airflow"
+      ]
+    },
+    {
+      "title": "Software Engineering Intern",
+      "company": "Luminary Data",
+      "location": "Remote",
+      "start": "Jun 2021",
+      "end": "Aug 2021",
+      "bullets": [
+        "Built a configurable anomaly detection module for time-series data quality metrics at a Series-A data infrastructure startup, working directly with the CTO",
+        "Implemented Z-score, IQR, and seasonal-decomposition detectors (statsmodels); exposed them through a Flask REST API with OpenAPI docs",
+        "Increased overall backend test coverage from 41% to 67% with pytest",
+        "Fixed timezone-handling bugs in the pandas-based data ingestion pipeline",
+        "Stack: Python, Flask, pandas, statsmodels, pytest, PostgreSQL, Docker, GitHub Actions"
+      ]
+    },
+    {
+      "title": "Undergraduate Research Assistant",
+      "company": "UCSD NLP Lab",
+      "location": "San Diego, CA",
+      "start": "Jan 2022",
+      "end": "Jun 2024",
+      "bullets": [
+        "Two and a half years of research under Professor Julian McAuley spanning NLP and recommender systems",
+        "Built PyTorch training pipelines for fine-tuning BERT-based models on Amazon product review datasets",
+        "Co-authored a workshop paper accepted at ACL 2023: 'Aspect-Aware Sentiment Fusion for Review Helpfulness Prediction'",
+        "Trained and evaluated transformer models on the university GPU cluster (4x A100 nodes); maintained the lab's Weights & Biases experiment tracking",
+        "Presented at two UCSD undergraduate research showcases"
+      ]
+    }
+  ],
+  "education": [
+    {
+      "institution": "University of California, San Diego (UCSD)",
+      "degree": "Bachelor of Science",
+      "field": "Computer Science (Machine Learning track), minor in Statistics and Data Science",
+      "start": "Sep 2020",
+      "end": "Jun 2024",
+      "grade": "GPA 3.82/4.0, Magna Cum Laude",
+      "details": [
+        "Best Senior Capstone Project (ML track), Jacobs School of Engineering, Jun 2024",
+        "Dean's List 7 of 8 quarters; Provost Honours all four years; Jacobs School Merit Scholarship 2021–2024",
+        "Key coursework: Machine Learning (CSE 151A), Deep Learning (CSE 151B), Recommender Systems (CSE 158), NLP (CSE 190), Databases (CSE 132A), Algorithms (CSE 101), Mathematical Statistics (MATH 181A)",
+        "TA for CSE 151A (Machine Learning) two quarters (~60 students each) and CSE 12 (Data Structures) one quarter (~80 students)",
+        "Vice President, Data Science Student Society (DS3) — grew membership from 120 to 310; organised 5 industry speaker events and 2 workshops per quarter",
+        "Core organiser, Hack at UCSD — 400-person annual hackathon, $18k in sponsor prizes",
+        "1st place, AI/ML track, Hack at UCSD 2022; 3rd place, ACM internal algorithm contest 2022"
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "name": "Real-time Misinformation Detection System (Senior Capstone)",
+      "dates": "2023–2024",
+      "bullets": [
+        "Production-grade system classifying social media text as misinformation or credible in real time; won Best Senior Capstone Project in the ML track",
+        "Fine-tuned RoBERTa-base on 120k labelled claims (PolitiFact, LIAR, custom Twitter corpus); F1 0.89 on held-out test set",
+        "Streaming inference via Kafka + FastAPI worker pool, served with ONNX Runtime for 3x throughput; held 2,000 req/s at p95 < 90ms in k6 load tests on a Kubernetes cluster",
+        "Added SHAP token-level explanations rendered in a React highlight UI so model decisions are auditable"
+      ],
+      "tech": [
+        "Python",
+        "PyTorch",
+        "HuggingFace Transformers",
+        "ONNX Runtime",
+        "Kafka",
+        "FastAPI",
+        "SHAP",
+        "React",
+        "Kubernetes"
+      ],
+      "links": []
+    },
+    {
+      "name": "Aspect-Aware Review Helpfulness Predictor (ACL 2023 workshop paper)",
+      "dates": "2022–2023",
+      "bullets": [
+        "Dual-encoder BERT architecture with cross-attention fusing review text and product aspects; predicts whether an Amazon review will be voted helpful",
+        "Trained on 2.8M Amazon reviews; outperformed a single-encoder BERT baseline by 4.3 F1 points",
+        "Paper accepted at the ACL 2023 Workshop on Document-Grounded Dialogue and Conversational QA"
+      ],
+      "tech": [
+        "Python",
+        "PyTorch",
+        "HuggingFace Transformers",
+        "spaCy",
+        "Weights & Biases",
+        "SLURM"
+      ],
+      "links": []
+    },
+    {
+      "name": "Fraud Signal Explorer — Graph-Based Merchant Collusion Detection (work project)",
+      "dates": "2025",
+      "bullets": [
+        "Detects coordinated fraud rings between merchants via a bipartite merchant–cardholder transaction graph",
+        "Applied GraphSAGE with two-hop neighbourhood aggregation; inductive learning scores merchants unseen during training",
+        "Precision 0.78 / recall 0.71 on held-out confirmed collusion cases; presented to the VP of Risk and approved for productionisation"
+      ],
+      "tech": [
+        "Python",
+        "PyTorch Geometric",
+        "NetworkX",
+        "Spark",
+        "Snowflake",
+        "MLflow"
+      ],
+      "links": []
+    },
+    {
+      "name": "PortfolioLens — Personal Finance Dashboard",
+      "dates": "2024",
+      "bullets": [
+        "Full-stack web app aggregating brokerage, crypto, and bank accounts into a single live net-worth dashboard",
+        "FastAPI backend pulling Plaid and CoinGecko data concurrently (async); PostgreSQL with time-series partitioned balance snapshots",
+        "JWT auth with refresh tokens; deployed on a personal VPS behind Nginx with Let's Encrypt TLS"
+      ],
+      "tech": [
+        "Python",
+        "FastAPI",
+        "SQLAlchemy",
+        "PostgreSQL",
+        "React",
+        "Recharts",
+        "Plaid API",
+        "Docker",
+        "Nginx"
+      ],
+      "links": []
+    },
+    {
+      "name": "Distributed Log Anomaly Detector (open source)",
+      "dates": "2023",
+      "bullets": [
+        "CLI tool that learns a baseline of normal log-line distributions and alerts on statistical anomalies (rolling-window mean/std, >3σ flags)",
+        "Published on GitHub with 180+ stars; adopted by two independent engineering teams",
+        "Custom regex parsing per log format (Apache, nginx, JSON) with unstructured fallback"
+      ],
+      "tech": [
+        "Python",
+        "click",
+        "rich",
+        "pytest",
+        "GitHub Actions"
+      ],
+      "links": [
+        "github.com/alexchen-ml"
+      ]
+    },
+    {
+      "name": "Tiny Transformer — from-scratch GPT implementation",
+      "dates": "2023",
+      "bullets": [
+        "Implemented a GPT-style autoregressive transformer in pure PyTorch: multi-head self-attention, causal masking, learned positional embeddings, weight tying",
+        "Trained a 10M-parameter model on TinyShakespeare to perplexity 4.8 on a single RTX 3090",
+        "Wrote a 3,000-word explainer blog post with 1,200+ reads"
+      ],
+      "tech": [
+        "Python",
+        "PyTorch",
+        "numpy",
+        "matplotlib"
+      ],
+      "links": []
+    },
+    {
+      "name": "MLflow Experiment Dashboard Extension (open source contribution)",
+      "dates": "2023",
+      "bullets": [
+        "Contributed a run-comparison radar chart feature to MLflow for visualising experiments across N metrics; merged and shipped in MLflow 2.9",
+        "Navigated a large open-source codebase and two rounds of external maintainer review"
+      ],
+      "tech": [
+        "TypeScript",
+        "React",
+        "Plotly.js",
+        "Python"
+      ],
+      "links": []
+    },
+    {
+      "name": "Kaggle — IEEE-CIS Fraud Detection",
+      "dates": "2022",
+      "bullets": [
+        "Top 12% of 6,351 teams, solo entry, on 590k real anonymised credit card transactions",
+        "Heavy feature engineering (time-based aggregations, card velocity, device fingerprint consistency); LightGBM+XGBoost stacked ensemble with Optuna tuning",
+        "Approach documented in a Kaggle notebook with 340 upvotes"
+      ],
+      "tech": [
+        "Python",
+        "LightGBM",
+        "XGBoost",
+        "scikit-learn",
+        "Optuna",
+        "pandas"
+      ],
+      "links": []
+    }
+  ]
+}
