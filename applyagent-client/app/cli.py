@@ -1,8 +1,10 @@
 """REPL for ApplyAgent.
 
 Commands:  /apply <url>   run the workflow
-           /list          list tracker entries
+           /list          list tracker entries (⚑ = draft stale after a profile change)
            /docs <id>     show the draft/documents for an entry
+           /refresh <id>  rebuild a stale draft against the CURRENT profile
+                          (re-scores + re-gathers evidence; old draft is archived)
            /profile       show the stored profile summary (edit it in the web GUI)
            /help          this help
            /quit          exit
@@ -38,7 +40,8 @@ async def _cmd_list(tracker: Agent) -> None:
     for e in entries:
         score = e.get("score")
         score_s = f"{score:.0%}" if isinstance(score, (int, float)) else "—"
-        print(f"  {e.get('entry_id')}  [{e.get('status')}]  {score_s}  {e.get('job_url')}")
+        stale = "  ⚑ STALE (profile changed — /refresh)" if e.get("needs_update") else ""
+        print(f"  {e.get('entry_id')}  [{e.get('status')}]  {score_s}  {e.get('job_url')}{stale}")
 
 
 async def _cmd_profile(profile: Agent) -> None:
@@ -149,6 +152,28 @@ async def amain() -> int:
                     print("usage: /docs <entry_id>")
                     continue
                 await _cmd_docs(agents["tracker"], arg)
+            elif cmd == "/refresh":
+                if not arg:
+                    print("usage: /refresh <entry_id>")
+                    continue
+                try:
+                    # The console y/N on the tracker write is the human gate, so an
+                    # approved refresh goes straight back to ready_to_submit.
+                    res = await orch.refresh_entry(
+                        arg, status_after="ready_to_submit",
+                        on_stage=lambda _n, m: print(f"→ {m}"))
+                    if res.get("status") == "declined":
+                        print("✗ Refresh declined — the old draft is unchanged.")
+                    else:
+                        line = f"✓ {res['entry_id']} refreshed (profile v{res['profile_version']}) — fit {res['score']:.0%} ({res['rating']})"
+                        if res.get("below_threshold"):
+                            line += "  ⚠ now below the fit threshold"
+                        print(line)
+                except ValueError as e:
+                    print(f"✗ {e}")
+                except Exception as e:  # noqa: BLE001 — never let the REPL die
+                    logger.error(f"/refresh crashed: {e}")
+                    print(f"✗ Error: {e}")
             else:
                 print(f"unknown command {cmd!r} — try /help")
 

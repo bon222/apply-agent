@@ -138,12 +138,17 @@ def update_status(entry_id: str, status: str) -> dict:
 
 @mcp.tool()
 def update_documents(entry_id: str, documents: dict, note: str = "",
-                     profile_version: Optional[int] = None) -> dict:
+                     profile_version: Optional[int] = None,
+                     status: Optional[str] = None,
+                     score: Optional[float] = None,
+                     rating: str = "") -> dict:
     """Replace an entry's documents (human edit, revise, or refresh). The
     previous documents are archived into the entry's `versions` history first,
     so nothing is lost. Pass `profile_version` when the new documents were
     rebuilt against the current profile — it re-stamps the entry and clears its
-    `needs_update` flag; omit it for edits that don't touch profile facts."""
+    `needs_update` flag; omit it for edits that don't touch profile facts.
+    Optional `status`/`score`/`rating` let a refresh update the whole entry in
+    ONE write (one approval gate, one archived version)."""
     db = _load()
     entry = db["entries"].get(entry_id)
     if not entry:
@@ -160,6 +165,12 @@ def update_documents(entry_id: str, documents: dict, note: str = "",
     if profile_version is not None:
         entry["profile_version"] = profile_version
         entry["needs_update"] = False
+    if status is not None:
+        entry["status"] = status
+    if score is not None:
+        entry["score"] = score
+    if rating:
+        entry["rating"] = rating
     if note:
         entry.setdefault("edit_notes", []).append({"note": note, "at": now})
     entry["updated_at"] = now

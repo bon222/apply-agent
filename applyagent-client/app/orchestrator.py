@@ -146,35 +146,43 @@ class Orchestrator:
         stage("evidence", "Retrieving grounding evidence…")
         evidence, profile_version = await self._gather_evidence(scored)
 
-        # builder: draft_application is a PROMPT (instructions for OUR LLM), not a tool.
-        # Inject the real cv://guidelines resource so the résumé follows the ruleset,
-        # and an output contract so we can split it into a separate CV + cover letter.
-        stage("drafting", "Drafting résumé + cover letter…")
-        base_prompt = await self.manager.get_prompt(
-            SERVER, "draft_application", {"job_text": job_text, "evidence": evidence})
-        draft_raw = await self.llm.generate(
-            self._compose_draft_prompt(base_prompt, await self._cv_guidelines()),
-            system=_BUILDER_SYSTEM)
-        docs = split_documents(draft_raw)
-        combined = combine_documents(docs)
-
-        # reviewer: audits the draft against the evidence before it can be approved.
-        # Needs the same guidelines text the builder got — otherwise its "ruleset
-        # compliance" check has nothing real to check against.
-        stage("reviewing", "Auditing the draft for unsupported claims…")
-        review_prompt = await self.manager.get_prompt(
-            SERVER, "review_application", {"draft": combined, "evidence": evidence})
-        review = await self.reviewer.run(
-            self._compose_review_prompt(review_prompt, await self._cv_guidelines()))
+        drafted = await self._draft_and_review(job_text, evidence, stage)
 
         return {
             "outcome": "drafted", "url": url, "company": company, "position": position,
             "score": score, "rating": rating, "gaps": gaps, "capped": capped,
-            "docs": docs, "combined": combined, "review": review,
-            "review_pass": "fail" not in review[:400].lower(),
+            **drafted,
             "job_text": job_text, "evidence": evidence,
             "profile_version": profile_version,
         }
+
+    async def _draft_and_review(self, job_text: str, evidence: str, stage) -> dict:
+        """The generation half of the pipeline (draft → review), shared by
+        apply and refresh so it exists in exactly one place.
+
+        Builder: draft_application is a PROMPT (instructions for OUR LLM), not a
+        tool. The real cv://guidelines resource is injected so the résumé follows
+        the ruleset, plus an output contract so the result splits into a separate
+        CV + cover letter. Reviewer: audits the draft against the evidence with
+        the SAME guidelines text — otherwise its ruleset check has nothing real
+        to check against."""
+        stage("drafting", "Drafting résumé + cover letter…")
+        guidelines = await self._cv_guidelines()
+        base_prompt = await self.manager.get_prompt(
+            SERVER, "draft_application", {"job_text": job_text, "evidence": evidence})
+        draft_raw = await self.llm.generate(
+            self._compose_draft_prompt(base_prompt, guidelines), system=_BUILDER_SYSTEM)
+        docs = split_documents(draft_raw)
+        combined = combine_documents(docs)
+
+        stage("reviewing", "Auditing the draft for unsupported claims…")
+        review_prompt = await self.manager.get_prompt(
+            SERVER, "review_application", {"draft": combined, "evidence": evidence})
+        review = await self.reviewer.run(
+            self._compose_review_prompt(review_prompt, guidelines))
+
+        return {"docs": docs, "combined": combined, "review": review,
+                "review_pass": "fail" not in review[:400].lower()}
 
     @staticmethod
     def _flagged(url, reason, company="", position="", score=None, rating="",
@@ -361,6 +369,62 @@ class Orchestrator:
             "tracker_update_status", {"entry_id": entry_id, "status": "pending_review"})
         stage("done", "Revised draft ready.")
         return {"status": "pending_review", "entry_id": entry_id, "review_pass": review_pass}
+
+    # -- refresh: rebuild a stale draft against the CURRENT profile -------------
+    async def refresh_entry(self, entry_id: str, status_after: str = "pending_review",
+                            on_stage=None) -> dict:
+        """Rebuild an entry's draft after the candidate profile changed. Reuses
+        the stored job_text (no re-fetch), but — unlike revise, which
+        deliberately reuses stored evidence — re-scores and re-gathers evidence,
+        because stale profile facts are the whole reason to refresh. The result
+        replaces the draft in ONE tracker write (one approval gate), which also
+        archives the old draft as a version and clears the stale flag."""
+        def stage(name: str, message: str = ""):
+            if on_stage:
+                on_stage(name, message)
+
+        meta = await self.tracker.call("tracker_get_entry", {"entry_id": entry_id})
+        if isinstance(meta, dict) and meta.get("error"):
+            raise ValueError(meta["error"])
+        job_url = (meta or {}).get("job_url", "") if isinstance(meta, dict) else ""
+        docs = await self.tracker.call("tracker_get_documents", {"entry_id": entry_id})
+        documents = (docs or {}).get("documents", {}) if isinstance(docs, dict) else {}
+        job_text = documents.get("job_text", "")
+        if not job_text:
+            raise ValueError("this entry has no stored job posting (re-run Apply on the URL)")
+        self.logger.event(f"refresh {entry_id}")
+
+        stage("scoring", "Re-scoring fit against the current profile…")
+        scored = await self.fit.call(f"{SERVER}_score_job_fit", {"job_text": job_text})
+        score = float(scored.get("overall_score", 0.0))
+        rating = scored.get("rating", "")
+        below = score < self.cfg.fit_threshold
+
+        stage("evidence", "Re-gathering grounding evidence…")
+        evidence, profile_version = await self._gather_evidence(scored)
+
+        drafted = await self._draft_and_review(job_text, evidence, stage)
+
+        stage("recording", "Saving refreshed draft…")
+        documents.update({**drafted["docs"], "draft": drafted["combined"],
+                          "review_notes": drafted["review"], "evidence": evidence})
+        note = f"refresh against profile v{profile_version}"
+        if below:
+            note += f" — WARNING: now below fit threshold ({score:.0%})"
+        res = await self.tracker.call(
+            "tracker_update_documents",
+            {"entry_id": entry_id, "documents": documents, "note": note,
+             "profile_version": profile_version, "status": status_after,
+             "score": score, "rating": rating},
+            summary=self._summary(job_url, score, rating,
+                                  drafted["review"], drafted["combined"]))
+        if isinstance(res, dict) and res.get("denied"):
+            return {"status": "declined", "entry_id": entry_id}
+        stage("done", "Refreshed draft ready.")
+        return {"status": status_after, "entry_id": entry_id, "score": score,
+                "rating": rating, "below_threshold": below,
+                "review_pass": drafted["review_pass"],
+                "profile_version": profile_version}
 
     @staticmethod
     def _revise_prompt(instruction: str, prev_draft: str, job_text: str,
