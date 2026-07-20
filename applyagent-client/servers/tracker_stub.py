@@ -5,7 +5,16 @@ client through the registry exactly like a real server, so the real Server 2 can
 replace it later with ZERO client changes. Poor-fit and unreachable jobs are
 recorded here (flagged) rather than dropped.
 
-Tools: create_entry, get_entry, list_entries, update_status, get_documents.
+Tools: create_entry, get_entry, list_entries, update_status, get_documents,
+update_documents, delete_entry, mark_needs_update, list_stale.
+
+Draft versioning: every `update_documents` archives the previous documents blob
+into the entry's `versions` list (timestamp + the profile version it was built
+from + a note), so a draft can be diffed/rolled back. Entries record which
+`profile_version` their current draft used; when the candidate profile changes,
+the client calls `mark_needs_update` to FLAG drafted entries as stale rather
+than regenerating them immediately — refresh happens lazily (individually) or
+in an explicit bulk pass.
 
 Runs over stdio — never print to stdout (it would corrupt the MCP stream).
 """
@@ -38,8 +47,14 @@ def _save(db: dict) -> None:
 
 
 def _public(entry: dict) -> dict:
-    """Entry view without the (potentially large/PII) documents blob."""
-    return {k: v for k, v in entry.items() if k != "documents"}
+    """Entry view without the (potentially large/PII) documents blob. Archived
+    versions are summarized (metadata only) for the same reason."""
+    out = {k: v for k, v in entry.items() if k not in ("documents", "versions")}
+    versions = entry.get("versions") or []
+    if versions:
+        out["versions"] = [{k: v[k] for k in ("at", "profile_version", "note") if k in v}
+                           for v in versions]
+    return out
 
 
 @mcp.tool()
@@ -52,8 +67,11 @@ def create_entry(
     documents: Optional[dict] = None,
     company: str = "",
     position: str = "",
+    profile_version: Optional[int] = None,
 ) -> dict:
-    """Record a new application entry (e.g. flagged, ready_to_submit)."""
+    """Record a new application entry (e.g. flagged, shortlisted, ready_to_submit).
+    `profile_version` records which candidate-profile version the documents were
+    built from, so the client can tell when a draft goes stale."""
     db = _load()
     db["seq"] = int(db.get("seq", 0)) + 1
     entry_id = f"app-{db['seq']:04d}"
@@ -67,6 +85,9 @@ def create_entry(
         "rating": rating,
         "reason": reason,
         "documents": documents or {},
+        "profile_version": profile_version,
+        "needs_update": False,
+        "versions": [],
         "created_at": datetime.now(timezone.utc).isoformat(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -116,29 +137,81 @@ def update_status(entry_id: str, status: str) -> dict:
 
 
 @mcp.tool()
-def update_documents(entry_id: str, documents: dict, note: str = "") -> dict:
-    """Replace an entry's documents (used when the human edits the draft in the
-    UI). An optional `note` records what/why was edited for the audit trail."""
+def update_documents(entry_id: str, documents: dict, note: str = "",
+                     profile_version: Optional[int] = None) -> dict:
+    """Replace an entry's documents (human edit, revise, or refresh). The
+    previous documents are archived into the entry's `versions` history first,
+    so nothing is lost. Pass `profile_version` when the new documents were
+    rebuilt against the current profile — it re-stamps the entry and clears its
+    `needs_update` flag; omit it for edits that don't touch profile facts."""
     db = _load()
     entry = db["entries"].get(entry_id)
     if not entry:
         return {"error": f"no entry {entry_id}"}
+    now = datetime.now(timezone.utc).isoformat()
+    if entry.get("documents"):
+        entry.setdefault("versions", []).append({
+            "at": now,
+            "profile_version": entry.get("profile_version"),
+            "note": note or "replaced",
+            "documents": entry["documents"],
+        })
     entry["documents"] = documents or {}
+    if profile_version is not None:
+        entry["profile_version"] = profile_version
+        entry["needs_update"] = False
     if note:
-        entry.setdefault("edit_notes", []).append(
-            {"note": note, "at": datetime.now(timezone.utc).isoformat()})
-    entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+        entry.setdefault("edit_notes", []).append({"note": note, "at": now})
+    entry["updated_at"] = now
     _save(db)
     return _public(entry)
 
 
 @mcp.tool()
-def get_documents(entry_id: str) -> dict:
-    """Return the drafted documents (resume/cover letter/review notes) for an entry."""
+def get_documents(entry_id: str, version: Optional[int] = None) -> dict:
+    """Return the drafted documents for an entry. By default the CURRENT draft;
+    pass `version` (0-based index into the archived history, oldest first) to
+    retrieve a previous one."""
     entry = _load()["entries"].get(entry_id)
     if not entry:
         return {"error": f"no entry {entry_id}"}
-    return {"entry_id": entry_id, "documents": entry.get("documents", {})}
+    if version is None:
+        return {"entry_id": entry_id, "documents": entry.get("documents", {})}
+    versions = entry.get("versions") or []
+    if not 0 <= version < len(versions):
+        return {"error": f"no version {version} (entry has {len(versions)})"}
+    v = versions[version]
+    return {"entry_id": entry_id, "version": version, "at": v.get("at"),
+            "profile_version": v.get("profile_version"), "note": v.get("note"),
+            "documents": v.get("documents", {})}
+
+
+@mcp.tool()
+def mark_needs_update(entry_ids: Optional[list] = None) -> dict:
+    """Flag entries as stale after a candidate-profile change. With no
+    `entry_ids`, flags every entry that has drafted documents (flagged/scored
+    entries without documents have nothing to go stale). Returns the ids
+    flagged. This is deliberately a FLAG, not a regeneration — refresh happens
+    later, individually or in an explicit bulk pass."""
+    db = _load()
+    targets = []
+    for eid, entry in db["entries"].items():
+        if entry_ids is not None and eid not in entry_ids:
+            continue
+        if entry_ids is None and not entry.get("documents"):
+            continue
+        entry["needs_update"] = True
+        entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+        targets.append(eid)
+    _save(db)
+    return {"flagged": targets, "count": len(targets)}
+
+
+@mcp.tool()
+def list_stale() -> dict:
+    """List entries whose drafts were flagged as stale (needs_update=true)."""
+    entries = [e for e in _load()["entries"].values() if e.get("needs_update")]
+    return {"count": len(entries), "entries": [_public(e) for e in entries]}
 
 
 if __name__ == "__main__":
