@@ -8,6 +8,9 @@ __pycache__/
 # Generated vector stores — rebuilt by each server's kb_build
 **/data/chroma/
 
+# Runtime state — profile version counter, bumped on every profile save
+server-profile/data/profile_version.json
+
 # Environment
 .env
 

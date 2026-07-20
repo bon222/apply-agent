@@ -23,6 +23,7 @@ from chromadb import EmbeddingFunction, Embeddings
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(HERE, "data")
 PROFILE_PATH = os.path.join(DATA_DIR, "profile.json")
+VERSION_PATH = os.path.join(DATA_DIR, "profile_version.json")
 CHROMA_DIR = os.path.join(DATA_DIR, "chroma")
 COLLECTION_NAME = "profile"
 OLLAMA_EMBED_URL = os.environ.get("OLLAMA_EMBED_URL", "http://localhost:11434/api/embed")
@@ -104,6 +105,30 @@ def save_profile(profile: dict) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(profile, f, indent=2, ensure_ascii=False)
     os.replace(tmp, PROFILE_PATH)
+
+
+# ---------------------------------------------------------------------------
+# profile version — a monotonic counter bumped on every successful save, kept
+# in a sidecar file so profile.json's shape stays unchanged. Drafts record the
+# version they were built from; the client compares to detect stale drafts.
+# ---------------------------------------------------------------------------
+def get_version() -> int:
+    try:
+        with open(VERSION_PATH, encoding="utf-8") as f:
+            return int(json.load(f)["version"])
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+        return 1  # the seeded/initial profile counts as version 1
+
+
+def bump_version() -> int:
+    version = get_version() + 1
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = VERSION_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"version": version,
+                   "updated_at": dt.datetime.now(dt.timezone.utc).isoformat()}, f)
+    os.replace(tmp, VERSION_PATH)
+    return version
 
 
 def _str_list(value) -> list[str]:

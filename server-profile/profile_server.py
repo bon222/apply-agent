@@ -106,7 +106,8 @@ def get_profile() -> dict:
         chunks = kb.get_collection().count()
     except Exception:  # noqa: BLE001 — chroma not initialised yet
         chunks = 0
-    return {"profile": profile, "meta": kb.derive_meta(profile), "kb_chunks": chunks}
+    return {"profile": profile, "meta": kb.derive_meta(profile), "kb_chunks": chunks,
+            "profile_version": kb.get_version()}
 
 
 @mcp.tool()
@@ -125,9 +126,11 @@ async def update_profile(profile: dict, ctx: Context) -> dict:
     global _collection
     chunks = kb.rebuild(normalized)  # embeds BEFORE dropping the old collection
     kb.save_profile(normalized)
+    version = kb.bump_version()  # only after a fully successful save
     _collection = None  # next read picks up the fresh collection
-    await ctx.info(f"profile saved — {chunks} chunks indexed")
-    return {"saved": True, "chunks": chunks, "meta": kb.derive_meta(normalized)}
+    await ctx.info(f"profile saved — {chunks} chunks indexed (version {version})")
+    return {"saved": True, "chunks": chunks, "meta": kb.derive_meta(normalized),
+            "profile_version": version}
 
 
 @mcp.tool()
