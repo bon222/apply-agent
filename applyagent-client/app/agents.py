@@ -60,6 +60,22 @@ class Agent:
         ]
         return await self.llm.chat_with_tools(messages, self._visible_tools(), self._execute)
 
+    def spawn(self, name: str) -> "Agent":
+        """A fresh SUB-AGENT with this agent's role and allow-list but no shared
+        conversational state. Bulk workflows spawn one per job so unrelated
+        postings can never bleed into each other's inference — every posting is
+        judged in its own isolated context. Same guards apply: least-privilege
+        allow-list, approval gate, audit log (calls appear under the new name)."""
+        return Agent(
+            name=name,
+            instruction=self.instruction,
+            allowed_tools=self.allowed_tools,
+            manager=self.manager,
+            llm=self.llm,
+            approvals=self.approvals,
+            logger=self.logger,
+        )
+
 
 # Role → (instruction file, allow-list of tool globs). Least privilege per agent.
 # Shared wiring: both the CLI (app.cli) and the web GUI (web.server) build their

@@ -1,6 +1,10 @@
 """REPL for ApplyAgent.
 
 Commands:  /apply <url>   run the workflow
+           /screen <url> <url> …
+                          bulk-screen postings WITHOUT drafting: each gets its
+                          own isolated sub-agent + deterministic score, and is
+                          recorded as shortlisted or flagged (ONE batch approval)
            /list          list tracker entries (⚑ = draft stale after a profile change)
            /docs <id>     show the draft/documents for an entry
            /stale         list drafts flagged stale by a profile change
@@ -155,6 +159,39 @@ async def amain() -> int:
                     print("usage: /docs <entry_id>")
                     continue
                 await _cmd_docs(agents["tracker"], arg)
+            elif cmd == "/screen":
+                urls = arg.split()
+                if not urls:
+                    print("usage: /screen <url> <url> …")
+                    continue
+                decision = approvals.approve_batch(
+                    f"Bulk-screen {len(urls)} posting(s) — fetch + deterministic fit score,\n"
+                    "each in its own isolated sub-agent; record every result in the tracker\n"
+                    "as shortlisted or flagged. NO drafts are produced (draft later with\n"
+                    "/apply on the shortlist). ~1 small LLM call per posting.\n"
+                    + "\n".join(f"  {u}" for u in urls))
+                if not decision.allowed:
+                    print("✗ Screening declined — nothing recorded.")
+                    continue
+                def show_screen(r):
+                    if not r.get("ok"):
+                        print(f"  ✗ {r['url']}  {r.get('error')}")
+                    elif r.get("score") is None:
+                        print(f"  ⚑ {r.get('entry_id')}  [unreachable]  {r['url']}")
+                    else:
+                        mark = "★" if r["status"] == "shortlisted" else "⚑"
+                        print(f"  {mark} {r.get('entry_id')}  [{r['status']}]  {r['score']:.0%}  "
+                              f"{r.get('company') or '?'} — {r.get('position') or '?'}")
+                try:
+                    with approvals.batch():  # the batch was approved as a whole above
+                        res = await orch.screen(urls, on_progress=show_screen)
+                    print(f"→ Screened {res['count']}: {res['shortlisted']} shortlisted, "
+                          f"{res['flagged']} flagged. Draft the keepers with /apply <url>.")
+                except ValueError as e:
+                    print(f"✗ {e}")
+                except Exception as e:  # noqa: BLE001 — never let the REPL die
+                    logger.error(f"/screen crashed: {e}")
+                    print(f"✗ Error: {e}")
             elif cmd == "/stale":
                 stale = await orch.list_stale()
                 if not stale:

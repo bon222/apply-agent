@@ -427,6 +427,77 @@ class Orchestrator:
                 "review_pass": drafted["review_pass"],
                 "profile_version": profile_version}
 
+    # -- bulk screening: one isolated sub-agent per posting ---------------------
+    async def screen(self, urls: list[str], on_progress=None) -> dict:
+        """Screen many postings WITHOUT drafting anything: fetch → identify →
+        deterministic score → record as `shortlisted` (passes the fit gate) or
+        `flagged`. Each posting gets its OWN spawned fit sub-agent and its own
+        LLM inference, so unrelated postings never share a context and cannot
+        interfere with each other's judgment. score_job_fit itself is
+        deterministic (no LLM), so screening is cheap: ~1 small LLM call per
+        posting (company/role extraction).
+
+        Approval is the CALLER's job: the tracker writes here are one batch —
+        approve it once (ApprovalGate.approve_batch) before invoking this.
+        Drafting stays a separate, per-job human decision on the shortlist."""
+        # de-dup while preserving order; reject malformed URLs up front
+        seen, todo = set(), []
+        for u in (u.strip() for u in urls):
+            if u and u not in seen:
+                seen.add(u)
+                todo.append(u)
+        if not todo:
+            raise ValueError("no URLs to screen")
+        bad = [u for u in todo if not _URL_RE.match(u)]
+        if bad:
+            raise ValueError(f"URLs must start with http:// or https://: {', '.join(bad)}")
+        self.logger.event(f"/screen {len(todo)} postings")
+        sem = asyncio.Semaphore(getattr(self.cfg, "bulk_concurrency", 2))
+
+        async def one(i: int, url: str) -> dict:
+            sub = self.fit.spawn(f"fit-screen-{i}")  # isolated per-posting sub-agent
+            async with sem:
+                try:
+                    fetched = await sub.call(FETCH_TOOL, {"url": url})
+                    job_text = (fetched or {}).get("job_text", "") if isinstance(fetched, dict) else ""
+                    if not job_text or job_text.startswith("Warning:"):
+                        out = {"url": url, "status": "flagged", "ok": True,
+                               "reason": job_text or "empty job_text",
+                               "company": "", "position": "", "score": None, "rating": ""}
+                    else:
+                        company, position = await self._extract_role(job_text)
+                        scored = await sub.call(f"{SERVER}_score_job_fit", {"job_text": job_text})
+                        score = float(scored.get("overall_score", 0.0))
+                        passed = score >= self.cfg.fit_threshold
+                        out = {
+                            "url": url, "company": company, "position": position,
+                            "score": score, "rating": scored.get("rating", ""),
+                            "gaps": scored.get("critical_gaps", []), "ok": True,
+                            "status": "shortlisted" if passed else "flagged",
+                            "reason": ("shortlisted by bulk screen — draft with /apply"
+                                       if passed else
+                                       f"bulk screen: below fit threshold "
+                                       f"{self.cfg.fit_threshold:.2f} (score {score:.2f})"),
+                        }
+                    entry = await self.tracker.call("tracker_create_entry", {
+                        "job_url": url, "company": out["company"], "position": out["position"],
+                        "status": out["status"], "score": out["score"], "rating": out["rating"],
+                        "reason": out["reason"], "documents": {},
+                    })
+                    out["entry_id"] = self._entry_id(entry)
+                except Exception as ex:  # noqa: BLE001 — isolate per-posting failures
+                    out = {"url": url, "ok": False, "error": str(ex)}
+                if on_progress:
+                    on_progress(out)
+                return out
+
+        results = await asyncio.gather(*(one(i, u) for i, u in enumerate(todo, 1)))
+        shortlisted = sum(1 for r in results if r.get("status") == "shortlisted")
+        flagged = sum(1 for r in results if r.get("status") == "flagged")
+        self.logger.event(f"screen done: {shortlisted} shortlisted, {flagged} flagged")
+        return {"count": len(results), "shortlisted": shortlisted, "flagged": flagged,
+                "results": list(results)}
+
     async def list_stale(self) -> list[dict]:
         """Entries whose drafts were flagged stale by a profile change."""
         res = await self.tracker.call("tracker_list_stale", {})
