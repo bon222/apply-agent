@@ -6,6 +6,7 @@ auto-applies. Policy prefixes are configured in config.py.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 
@@ -55,3 +56,34 @@ class ApprovalGate:
             ans = ""
         allowed = ans in ("y", "yes")
         return Decision(allowed, "human approved" if allowed else "human declined")
+
+    # -- bulk operations: ONE approval for a whole batch of writes --------------
+    # A per-write y/N would make bulk workflows (refresh-all, screening) unusable,
+    # so the human decides once on a summary of the WHOLE batch, then the writes
+    # inside run without further prompts. Still human-in-the-loop — just at the
+    # granularity of the operation the human actually chose.
+    def approve_batch(self, summary: str) -> Decision:
+        """Ask once for a whole batch. Same UX as a single write approval."""
+        if self.auto_approve:
+            return Decision(True, "auto-approved (AUTO_APPROVE)")
+        self._out("\n" + "=" * 60)
+        self._out("HUMAN APPROVAL REQUIRED — pending BULK operation")
+        self._out("=" * 60)
+        self._out(summary)
+        try:
+            ans = self._prompt("Approve this batch? [y/N] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            ans = ""
+        allowed = ans in ("y", "yes")
+        return Decision(allowed, "human approved batch" if allowed else "human declined batch")
+
+    @contextmanager
+    def batch(self):
+        """Suppress per-write prompts inside an ALREADY-approved batch. Only use
+        after approve_batch() returned allowed=True."""
+        prev = self.auto_approve
+        self.auto_approve = True
+        try:
+            yield
+        finally:
+            self.auto_approve = prev

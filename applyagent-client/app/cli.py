@@ -3,8 +3,11 @@
 Commands:  /apply <url>   run the workflow
            /list          list tracker entries (⚑ = draft stale after a profile change)
            /docs <id>     show the draft/documents for an entry
+           /stale         list drafts flagged stale by a profile change
            /refresh <id>  rebuild a stale draft against the CURRENT profile
                           (re-scores + re-gathers evidence; old draft is archived)
+           /refresh all   bulk-refresh every stale draft (ONE approval for the
+                          batch; results land as pending_review — review each)
            /profile       show the stored profile summary (edit it in the web GUI)
            /help          this help
            /quit          exit
@@ -152,9 +155,42 @@ async def amain() -> int:
                     print("usage: /docs <entry_id>")
                     continue
                 await _cmd_docs(agents["tracker"], arg)
+            elif cmd == "/stale":
+                stale = await orch.list_stale()
+                if not stale:
+                    print("  (no stale drafts — profile changes flag them here)")
+                for e in stale:
+                    print(f"  {e.get('entry_id')}  [{e.get('status')}]  profile v{e.get('profile_version')}  {e.get('job_url')}")
+            elif cmd == "/refresh" and arg.lower() == "all":
+                stale = await orch.list_stale()
+                if not stale:
+                    print("  (no stale drafts to refresh)")
+                    continue
+                listing = "\n".join(f"  {e.get('entry_id')}  {e.get('job_url')}" for e in stale)
+                decision = approvals.approve_batch(
+                    f"Bulk refresh {len(stale)} stale draft(s) against the CURRENT profile:\n"
+                    f"{listing}\n"
+                    f"Old drafts are archived as versions; results land as PENDING_REVIEW\n"
+                    f"(review each before submitting). Costs ~2 LLM calls per entry.")
+                if not decision.allowed:
+                    print("✗ Bulk refresh declined — nothing changed.")
+                    continue
+                def show(r):
+                    if r.get("ok"):
+                        extra = "  ⚠ now below fit threshold" if r.get("below_threshold") else ""
+                        print(f"  ✓ {r['entry_id']}  fit {r['score']:.0%} ({r['rating']}){extra}")
+                    else:
+                        print(f"  ✗ {r.get('entry_id')}  {r.get('error', 'declined')}")
+                try:
+                    with approvals.batch():  # the batch was approved as a whole above
+                        res = await orch.refresh_all_stale(on_progress=show)
+                    print(f"→ Refreshed {res['refreshed']}/{res['count']} — check them with /docs <id>.")
+                except Exception as e:  # noqa: BLE001 — never let the REPL die
+                    logger.error(f"/refresh all crashed: {e}")
+                    print(f"✗ Error: {e}")
             elif cmd == "/refresh":
                 if not arg:
-                    print("usage: /refresh <entry_id>")
+                    print("usage: /refresh <entry_id> | /refresh all")
                     continue
                 try:
                     # The console y/N on the tracker write is the human gate, so an

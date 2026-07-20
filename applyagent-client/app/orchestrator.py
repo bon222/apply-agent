@@ -19,6 +19,7 @@ wrappers that differ only in WHERE the human approves:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 
@@ -425,6 +426,42 @@ class Orchestrator:
                 "rating": rating, "below_threshold": below,
                 "review_pass": drafted["review_pass"],
                 "profile_version": profile_version}
+
+    async def list_stale(self) -> list[dict]:
+        """Entries whose drafts were flagged stale by a profile change."""
+        res = await self.tracker.call("tracker_list_stale", {})
+        return (res or {}).get("entries", []) if isinstance(res, dict) else []
+
+    async def refresh_all_stale(self, on_progress=None, status_after: str = "pending_review") -> dict:
+        """Refresh every stale draft, a bounded few at a time (each refresh costs
+        LLM calls — free tiers rate-limit). Each entry runs the SAME isolated
+        per-entry pipeline as an individual refresh; one entry's failure doesn't
+        stop the rest. Approval is the CALLER's job: ask once for the whole batch
+        (ApprovalGate.approve_batch) before invoking this.
+
+        Bulk-refreshed drafts land as pending_review by default — nobody has read
+        them, so they are never bulk-promoted to ready_to_submit."""
+        entries = await self.list_stale()
+        if not entries:
+            return {"count": 0, "results": []}
+        sem = asyncio.Semaphore(getattr(self.cfg, "bulk_concurrency", 2))
+
+        async def one(entry: dict) -> dict:
+            eid = entry.get("entry_id")
+            async with sem:
+                try:
+                    res = await self.refresh_entry(eid, status_after=status_after)
+                    res["ok"] = res.get("status") != "declined"
+                except Exception as ex:  # noqa: BLE001 — isolate per-entry failures
+                    res = {"ok": False, "entry_id": eid, "error": str(ex)}
+                if on_progress:
+                    on_progress(res)
+                return res
+
+        results = await asyncio.gather(*(one(e) for e in entries))
+        ok = sum(1 for r in results if r.get("ok"))
+        self.logger.event(f"bulk refresh: {ok}/{len(results)} succeeded")
+        return {"count": len(results), "refreshed": ok, "results": list(results)}
 
     @staticmethod
     def _revise_prompt(instruction: str, prev_draft: str, job_text: str,

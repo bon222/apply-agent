@@ -34,6 +34,9 @@ class Config:
     read_prefixes: tuple[str, ...] = READ_PREFIXES
     auto_approve: bool = False
     log_file: Path = CLIENT_ROOT / "applyagent.log"
+    # How many jobs a bulk workflow (refresh-all, screening) runs at once. Kept
+    # low by default: each refresh costs LLM calls and free tiers rate-limit.
+    bulk_concurrency: int = 2
 
 
 def _load_registry(root: Path) -> dict:
@@ -64,6 +67,11 @@ def load_config() -> Config:
     except ValueError as e:
         raise RuntimeError(f"FIT_THRESHOLD must be a number: {e}") from e
 
+    try:
+        bulk_concurrency = max(1, int(os.environ.get("BULK_CONCURRENCY", "2")))
+    except ValueError as e:
+        raise RuntimeError(f"BULK_CONCURRENCY must be an integer: {e}") from e
+
     log_file = Path(os.environ.get("LOG_FILE", "applyagent.log"))
     if not log_file.is_absolute():
         log_file = CLIENT_ROOT / log_file
@@ -77,4 +85,5 @@ def load_config() -> Config:
         registry=_load_registry(CLIENT_ROOT),
         auto_approve=os.environ.get("AUTO_APPROVE", "0").strip().lower() in ("1", "true", "yes"),
         log_file=log_file,
+        bulk_concurrency=bulk_concurrency,
     )
