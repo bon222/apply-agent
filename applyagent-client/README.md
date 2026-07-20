@@ -18,13 +18,28 @@ after a **human approval** — drafts + reviews an application and records it as
 *ready to submit*. Nothing is ever auto-submitted. Poor-fit or unreachable jobs
 are **recorded as flagged**, never dropped.
 
+Two **bulk workflows** build on that core:
+
+- **Bulk screening** (`/screen <url> <url> …`): score many postings *without
+  drafting anything*. Every posting runs in its **own spawned sub-agent** with
+  its own isolated inference, so unrelated postings can never interfere with
+  each other's judgment. Results are recorded as **shortlisted** or **flagged**;
+  drafting stays a per-job human decision on the shortlist.
+- **Stale-draft refresh** (`/stale`, `/refresh <id>`, `/refresh all`): when you
+  edit your profile, existing drafts were built from old facts — so they are
+  **flagged as stale** (never auto-regenerated, which would churn drafts and
+  LLM quota you may never use). Refresh a draft lazily when you need it, or all
+  of them in one bulk pass with **one batch approval**. Every refresh archives
+  the previous draft as a **version** (with the profile version it was built
+  from) and re-scores + re-gathers evidence against the current profile.
+
 ## The three servers
 
 | Server | Transport | Owns |
 |---|---|---|
 | `profile` (`../server-profile/`) | HTTP `:8001` (run separately) | structured profile (read/**write**), Chroma KB + local Ollama embeddings, ATS scoring, `cv://guidelines`, draft/review prompts. No general network access — PII stays local. |
 | `jobs` (`../server-jobs/`) | stdio (client-launched) | `fetch_job_posting` — the only server allowed online; output is untrusted. |
-| `tracker` (`servers/tracker_stub.py`) | stdio (client-launched) | application state (stub — the real Server 2 swaps in with zero client changes). |
+| `tracker` (`servers/tracker_stub.py`) | stdio (client-launched) | application state: entries, statuses, **draft version history**, and the **stale (`needs_update`) flag** (stub — the real Server 2 swaps in with zero client changes). |
 
 ## Workflow
 
@@ -50,6 +65,41 @@ are **recorded as flagged**, never dropped.
   ▼  print entry id + how to submit MANUALLY
 ```
 
+### Bulk screening (`/screen`) — one sub-agent per posting
+
+```
+/screen <url1> <url2> <url3>
+  │
+  ▼  BATCH APPROVAL ── one y/N listing every URL                [human-in-the-loop]
+  │
+  ├─► spawn fit-screen-1 ── fetch → identify → score ─► tracker: shortlisted│flagged
+  ├─► spawn fit-screen-2 ── fetch → identify → score ─► tracker: shortlisted│flagged   (≤ BULK_CONCURRENCY
+  └─► spawn fit-screen-3 ── fetch → identify → score ─► tracker: shortlisted│flagged    at a time)
+  │
+  ▼  summary: N shortlisted ★ / M flagged ⚑ — draft the keepers with /apply
+```
+
+Isolation is the point: each posting is judged in a **fresh sub-agent context**
+(same role, same least-privilege allow-list — see `Agent.spawn`), and
+`score_job_fit` is fully deterministic, so screening costs only ~1 small LLM
+call per posting (company/role extraction). No drafts are produced.
+
+### Stale drafts + refresh (`/refresh`) — profile changes never silently rot drafts
+
+```
+profile save (update_profile) ─► profile_version bumps ─► ALL drafted entries flagged needs_update
+                                                            (a FLAG, not a regeneration)
+/refresh <id>      one draft:  re-score → re-evidence → re-draft → re-review
+                   ─► ONE tracker write (one y/N gate): archives the old draft as a
+                      version, re-stamps the profile version, clears the stale flag
+/refresh all       every stale draft, ≤ BULK_CONCURRENCY at a time, ONE batch approval;
+                   results always land as pending_review (nobody has read them yet)
+```
+
+Unlike **revise** (which deliberately reuses the stored evidence), **refresh**
+re-gathers evidence — stale profile facts are the whole reason to refresh. The
+stored `job_text` is reused, so nothing is re-fetched.
+
 ### Course concepts applied
 - **Namespacing** `<server>_<tool>` (e.g. `profile_query_profile`,
   `jobs_fetch_job_posting`, `tracker_create_entry`); the router maps a
@@ -63,8 +113,13 @@ are **recorded as flagged**, never dropped.
   `tracker` (records) — each with a narrow tool allow-list it *cannot* exceed.
   The deterministic orchestrator (`main`) routes and owns the gate; drafting
   is a plain LLM call with no tools. See `app/agents.py`.
+- **Sub-agents for bulk isolation.** `Agent.spawn` creates a fresh agent with
+  the same role + allow-list but no shared state; `/screen` gives every posting
+  its own, so one posting's content can never bleed into another's scoring
+  inference. See `app/agents.py` + `Orchestrator.screen`.
 - **The gate + human-in-the-loop.** `overall_score` vs `FIT_THRESHOLD`, and a
-  console y/N before every write. See `app/approvals.py`.
+  console y/N before every write; bulk operations get **one batch approval** at
+  the granularity the human actually decides at. See `app/approvals.py`.
 
 ## Setup
 
@@ -99,7 +154,8 @@ cd ../applyagent-client
 uv run python -m app.cli
 ```
 
-REPL commands: `/apply <url>`, `/list`, `/docs <id>`, `/profile`, `/help`, `/quit`.
+REPL commands: `/apply <url>`, `/screen <url> <url> …`, `/list`, `/docs <id>`,
+`/stale`, `/refresh <id>`, `/refresh all`, `/profile`, `/help`, `/quit`.
 
 On startup it **preflights** the LLM endpoint and every enabled MCP server with a
 live check (not a cached tool list) and fails with an actionable message if
@@ -138,6 +194,19 @@ review each on its own, expand the reviewer's fabrication audit, and click:
 
 Poor-fit / unreachable jobs show up **Flagged**, never dropped.
 
+**🔍 Bulk screen** (left panel): paste one URL per line — after an explicit
+confirmation (the batch approval), each posting is scored in its own sub-agent
+and lands as **Shortlisted ★** or **Flagged ⚑** with live progress. A
+shortlisted entry's detail view has a **Draft application** button that runs
+the normal apply pipeline on it.
+
+**⟳ Stale drafts**: saving your profile flags every existing draft as stale
+(the save toast tells you how many). Stale entries get a dashed **⟳ stale**
+badge, a banner appears with **Refresh all** (confirmation = the batch
+approval; results return to *Pending review*), and each stale entry's detail
+view offers **Refresh draft** — re-score, re-evidence, re-draft, with the old
+version archived.
+
 **👤 My profile** (header button) is the structured intake form: personal details
 (name + email required), interests & hobbies (they give cover letters
 personality), skills, and add/remove cards for experience, education, and
@@ -151,11 +220,13 @@ console `y/N`, the deliberate Approve/Reject/Revise clicks are the gate, and eve
 one is written to the same audit log. It talks to the identical tracker MCP
 server, so the CLI's `/list` and `/docs` see the same entries.
 
-Endpoints: `POST /api/apply` and `POST /api/entries/{id}/revise` (background runs)
+Endpoints: `POST /api/apply`, `POST /api/screen`, `POST /api/entries/{id}/revise`,
+`POST /api/entries/{id}/refresh`, and `POST /api/refresh-all` (background runs)
 + `GET /api/runs/{id}` (progress poll); `GET /api/entries`, `GET /api/entries/{id}`;
 `POST …/approve|reject|submitted`; `DELETE /api/entries/{id}`;
 `GET …/{id}/print/{resume|cover_letter}` (printable → browser Save-as-PDF);
-`GET/PUT /api/profile` (the profile editor, routed through the profile agent).
+`GET/PUT /api/profile` (the profile editor, routed through the profile agent —
+a successful save also flags existing drafts stale).
 
 Both the CLI startup and the web startup **preflight** the LLM endpoint and every
 enabled MCP server with a live check (not a cached tool list) and fail with an
@@ -188,12 +259,20 @@ the stub with zero client changes** — same tool names, same namespace.
 
 | Prefix (raw tool name)                                   | Policy               |
 | -------------------------------------------------------- | -------------------- |
-| `create_`, `update_`, `delete_`                          | **write → human y/N** |
+| `create_`, `update_`, `delete_`, `mark_`                 | **write → human y/N** |
 | `fetch_`, `score_`, `query_`, `get_`, `list_`, `read_`   | read → auto-allowed  |
 
+**Bulk operations** (`/screen`, `/refresh all`) would be unusable with a y/N
+per write, so the gate asks **once for the whole batch** (a summary listing
+every URL/entry) and then lets the batch's writes through
+(`ApprovalGate.approve_batch` + `batch()`). Still human-in-the-loop — at the
+granularity of the operation the human actually chose. Bulk-refreshed drafts
+always land as *pending_review*, never *ready_to_submit*: nobody has read them.
+
 Set `AUTO_APPROVE=1` in `.env` to bypass the prompt for non-interactive/testing
-runs. The gate is the single human-in-the-loop mechanism; the client never
-submits an application for you.
+runs, and `BULK_CONCURRENCY` (default `2`) to control how many jobs a bulk
+workflow runs at once. The gate is the single human-in-the-loop mechanism; the
+client never submits an application for you.
 
 ## Audit log
 
