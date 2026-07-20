@@ -18,7 +18,7 @@ CLIENT_ROOT = Path(__file__).resolve().parent
 # --- Approval policy (EDIT ME) -------------------------------------------------
 # Writes require a human y/N; reads run automatically. Matched against the *raw*
 # (un-namespaced) tool name, so it works across any server.
-WRITE_PREFIXES: tuple[str, ...] = ("create_", "update_", "delete_")
+WRITE_PREFIXES: tuple[str, ...] = ("create_", "update_", "delete_", "mark_")
 READ_PREFIXES: tuple[str, ...] = ("fetch_", "score_", "query_", "get_", "list_", "read_")
 
 

@@ -107,6 +107,11 @@ async def api_profile_put(req: ProfileReq):
         raise HTTPException(422, "; ".join(res["errors"]))
     if isinstance(res, dict) and res.get("error"):
         raise HTTPException(500, res["error"])
+    # The profile changed → existing drafts were built from old facts. FLAG them
+    # stale (no regeneration here — refresh is lazy or an explicit bulk action).
+    if isinstance(res, dict) and res.get("saved"):
+        stale = await state.orch.flag_stale_drafts()
+        res["stale_flagged"] = stale.get("flagged", [])
     return res
 
 

@@ -144,7 +144,7 @@ class Orchestrator:
             return self._flagged(url, reason, company, position, score, rating, gaps, capped)
 
         stage("evidence", "Retrieving grounding evidence…")
-        evidence = await self._gather_evidence(scored)
+        evidence, profile_version = await self._gather_evidence(scored)
 
         # builder: draft_application is a PROMPT (instructions for OUR LLM), not a tool.
         # Inject the real cv://guidelines resource so the résumé follows the ruleset,
@@ -173,6 +173,7 @@ class Orchestrator:
             "docs": docs, "combined": combined, "review": review,
             "review_pass": "fail" not in review[:400].lower(),
             "job_text": job_text, "evidence": evidence,
+            "profile_version": profile_version,
         }
 
     @staticmethod
@@ -221,7 +222,7 @@ class Orchestrator:
         entry = await self.tracker.call(
             "tracker_create_entry",
             {**self._base_args(res, "ready_to_submit", "passed fit gate; human-approved"),
-             "documents": self._documents(res)},
+             "documents": self._documents(res), "profile_version": res["profile_version"]},
             summary=self._summary(res["url"], res["score"], res["rating"], res["review"], res["combined"]))
         if isinstance(entry, dict) and entry.get("denied"):
             print("✗ Approval declined — nothing was recorded as ready.")
@@ -237,6 +238,8 @@ class Orchestrator:
         reason = res.get("reason") or f"passed fit gate; awaiting human review. gaps={res['gaps']}"
         args = {**self._base_args(res, status, reason),
                 "documents": {} if status == "flagged" else self._documents(res)}
+        if status != "flagged":
+            args["profile_version"] = res["profile_version"]
 
         if on_stage and status == "pending_review":
             on_stage("recording", "Saving draft for your review…")
@@ -249,6 +252,20 @@ class Orchestrator:
                "rating": res["rating"], "critical_gaps": res["gaps"], "capped": res["capped"]}
         return out | ({"reason": res["reason"]} if status == "flagged"
                       else {"review_pass": res["review_pass"]})
+
+    # -- stale-draft flagging (after a candidate-profile change) ----------------
+    async def flag_stale_drafts(self) -> dict:
+        """The profile changed: FLAG every drafted entry as needing an update.
+        Deliberately not a regeneration — refreshing right after every profile
+        edit would churn drafts (and LLM quota) the user may never use. Stale
+        drafts are refreshed lazily (on use) or in an explicit bulk pass."""
+        res = await self.tracker.call(
+            "tracker_mark_needs_update", {},
+            summary="Profile changed — flag all drafted entries as needing a refresh\n"
+                    "(flags only; no draft is regenerated now)")
+        if isinstance(res, dict) and not res.get("denied"):
+            self.logger.event(f"profile changed → flagged stale: {res.get('flagged', [])}")
+        return res if isinstance(res, dict) else {}
 
     # -- CV guidelines injection ----------------------------------------------
     async def _cv_guidelines(self) -> str:
@@ -370,9 +387,11 @@ RETRIEVED PROFILE EVIDENCE (the only facts you may assert):
 {_OUTPUT_CONTRACT}"""
 
     # -- helpers ---------------------------------------------------------------
-    async def _gather_evidence(self, scored: dict) -> str:
+    async def _gather_evidence(self, scored: dict) -> tuple[str, int | None]:
         """Retrieve grounding evidence (fit agent) for the terms that drive the fit,
-        so the draft is grounded in query_profile output — not fabricated."""
+        so the draft is grounded in query_profile output — not fabricated.
+        Returns (evidence, profile_version) — the version stamps the draft so a
+        later profile change can flag it stale."""
         cats = scored.get("categories", {}) or {}
         hard = cats.get("hard_skills", {}) or {}
         terms: list[str] = []
@@ -394,7 +413,10 @@ RETRIEVED PROFILE EVIDENCE (the only facts you may assert):
         # unreliable for them — so pull the STRUCTURED personal section verbatim
         # from the profile server instead of hoping a query surfaces it.
         prof = await self.profile.call(f"{SERVER}_get_profile", {})
-        personal = (prof or {}).get("profile", {}).get("personal", {}) if isinstance(prof, dict) else {}
+        if not isinstance(prof, dict):
+            prof = {}
+        profile_version = prof.get("profile_version")
+        personal = prof.get("profile", {}).get("personal", {})
         contact = [f"{label}: {personal[key]}"
                    for key, label in (("name", "Full name"), ("email", "Email"),
                                       ("phone", "Phone"), ("location", "Location"),
@@ -420,7 +442,7 @@ RETRIEVED PROFILE EVIDENCE (the only facts you may assert):
             if ln not in seen_l:
                 seen_l.add(ln)
                 out.append(ln)
-        return "\n".join(out[:24])
+        return "\n".join(out[:24]), profile_version
 
     @staticmethod
     def _summary(url, score, rating, review, draft) -> str:
