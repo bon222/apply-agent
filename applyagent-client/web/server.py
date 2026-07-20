@@ -85,6 +85,10 @@ class ProfileReq(BaseModel):
     profile: dict
 
 
+class ScreenReq(BaseModel):
+    urls: list[str]
+
+
 # --- profile (structured KB editing via the profile agent) ---------------------
 @app.get("/api/profile")
 async def api_profile_get():
@@ -151,6 +155,80 @@ async def api_run(run_id: str):
     if not run:
         raise HTTPException(404, "unknown run")
     return run
+
+
+# --- bulk screening (one isolated sub-agent per posting; no drafts) -----------
+# The UI's explicit "Screen" confirmation is the batch approval; like every
+# other web write the per-call gate runs auto_approve (see lifespan).
+async def _run_screen(run_id: str, urls: list[str]):
+    total, done = len(urls), []
+
+    def on_progress(r: dict):
+        done.append(r)
+        RUNS[run_id].update(message=f"screened {len(done)}/{total}…",
+                            partial=list(done))
+    try:
+        result = await state.orch.screen(urls, on_progress=on_progress)
+        RUNS[run_id].update(status="done", stage="done", result=result)
+    except Exception as e:  # noqa: BLE001
+        RUNS[run_id].update(status="error", stage="error", error=str(e))
+
+
+@app.post("/api/screen")
+async def api_screen(req: ScreenReq):
+    urls = [u for u in (u.strip() for u in req.urls) if u]
+    if not urls:
+        raise HTTPException(422, "no URLs to screen")
+    run_id = uuid.uuid4().hex[:8]
+    RUNS[run_id] = {"status": "running", "stage": "screening", "message": "",
+                    "result": None, "error": None, "partial": []}
+    asyncio.create_task(_run_screen(run_id, urls))
+    return {"run_id": run_id}
+
+
+# --- refresh stale drafts (individual + bulk) ---------------------------------
+async def _run_refresh(run_id: str, entry_id: str):
+    def on_stage(name: str, message: str = ""):
+        RUNS[run_id].update(stage=name, message=message)
+    try:
+        result = await state.orch.refresh_entry(entry_id, on_stage=on_stage)
+        RUNS[run_id].update(status="done", stage="done", result=result)
+    except Exception as e:  # noqa: BLE001
+        RUNS[run_id].update(status="error", stage="error", error=str(e))
+
+
+@app.post("/api/entries/{entry_id}/refresh")
+async def api_refresh(entry_id: str):
+    # Rebuild THIS entry's draft against the current profile → pending_review.
+    run_id = uuid.uuid4().hex[:8]
+    RUNS[run_id] = {"status": "running", "stage": "queued", "message": "",
+                    "result": None, "error": None}
+    asyncio.create_task(_run_refresh(run_id, entry_id))
+    return {"run_id": run_id}
+
+
+async def _run_refresh_all(run_id: str):
+    done = []
+
+    def on_progress(r: dict):
+        done.append(r)
+        RUNS[run_id].update(message=f"refreshed {len(done)}…", partial=list(done))
+    try:
+        result = await state.orch.refresh_all_stale(on_progress=on_progress)
+        RUNS[run_id].update(status="done", stage="done", result=result)
+    except Exception as e:  # noqa: BLE001
+        RUNS[run_id].update(status="error", stage="error", error=str(e))
+
+
+@app.post("/api/refresh-all")
+async def api_refresh_all():
+    # The UI's explicit confirmation is the batch approval (mirrors the CLI's
+    # approve_batch). All results land as pending_review — never bulk-approved.
+    run_id = uuid.uuid4().hex[:8]
+    RUNS[run_id] = {"status": "running", "stage": "refreshing", "message": "",
+                    "result": None, "error": None, "partial": []}
+    asyncio.create_task(_run_refresh_all(run_id))
+    return {"run_id": run_id}
 
 
 # --- entries -----------------------------------------------------------------
