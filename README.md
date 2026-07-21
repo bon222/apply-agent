@@ -12,10 +12,11 @@ documents — over three MCP servers, each owning one domain of the pipeline.
 
 | Component | Folder | Role |
 |-----------|--------|------|
-| **Client** | [`applyagent-client/`](applyagent-client/) | Custom MCP client: server registry, multi-agent orchestration (least-privilege tool allow-lists), fit gate, approval rules, PII-redacted audit log. Bulk workflows: sub-agent-isolated **screening** and stale-draft **refresh** with draft versioning. CLI + optional web GUI. |
+| **Client** | [`applyagent-client/`](applyagent-client/) | Custom MCP client: server registry, multi-agent orchestration (least-privilege tool allow-lists), fit gate, approval rules, PII-redacted audit log. Bulk workflows: sub-agent-isolated **screening** and stale-draft **refresh** with draft versioning. A web **dashboard** tracks every application, with **email-driven status auto-update** (no-tools classifier + sender authentication). CLI + optional web GUI. |
 | **Profile server** | [`server-profile/`](server-profile/) | The candidate/PII domain: structured profile document, local Chroma KB (Ollama embeddings), semantic retrieval, ATS-style fit scoring, CV guidelines resource, draft/review prompts. HTTP `:8001`, no general network access. |
 | **Jobs server** | [`server-jobs/`](server-jobs/) | Posting acquisition (`fetch_job_posting`) — the only server allowed online; its output is treated as untrusted. stdio, launched by the client. |
-| **Tracker stub** | [`applyagent-client/servers/`](applyagent-client/servers/) | Application-state stub (stdio, JSON-backed); a real tracker server swaps in via the registry with zero client changes. |
+| **Tracker stub** | [`applyagent-client/servers/`](applyagent-client/servers/) | Application-state stub (stdio, JSON-backed): entries, status lifecycle + history, draft versions, stale flag. A real tracker server swaps in via the registry with zero client changes. |
+| **Email stub** | [`applyagent-client/servers/`](applyagent-client/servers/) | Read-only inbox stub (stdio, JSON-backed): envelopes with SPF/DKIM/DMARC verdicts + untrusted bodies, for status auto-update. Real Gmail/IMAP swaps in with zero client changes. |
 
 The profile and jobs servers extend the Project 1 profile-fit server (same
 scoring methodology), split so the PII-holding server never touches the
