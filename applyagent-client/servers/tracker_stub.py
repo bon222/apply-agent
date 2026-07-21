@@ -30,6 +30,16 @@ mcp = FastMCP("Tracker")
 DB_PATH = os.environ.get("TRACKER_DB") or os.path.join(os.path.dirname(__file__), "..", "tracker_db.json")
 DB_PATH = os.path.abspath(DB_PATH)
 
+# Application status vocabulary, split by axis:
+#  - DRAFT-STAGE: where the draft is before the human sends it.
+#  - OUTCOME: what happened after the human submitted (this is the axis the
+#    email auto-update drives). `rejected` (draft discarded by the user) is kept
+#    distinct from `declined` (employer said no) on purpose.
+DRAFT_STATUSES = ("recorded", "shortlisted", "flagged", "pending_review",
+                  "ready_to_submit", "rejected")
+OUTCOME_STATUSES = ("submitted", "interviewing", "offer", "declined", "ghosted")
+KNOWN_STATUSES = DRAFT_STATUSES + OUTCOME_STATUSES
+
 
 def _load() -> dict:
     try:
@@ -68,13 +78,16 @@ def create_entry(
     company: str = "",
     position: str = "",
     profile_version: Optional[int] = None,
+    contact_domain: str = "",
 ) -> dict:
     """Record a new application entry (e.g. flagged, shortlisted, ready_to_submit).
     `profile_version` records which candidate-profile version the documents were
-    built from, so the client can tell when a draft goes stale."""
+    built from, so the client can tell when a draft goes stale. `contact_domain`
+    (e.g. "google.com") is what the email auto-update matches inbound mail against."""
     db = _load()
     db["seq"] = int(db.get("seq", 0)) + 1
     entry_id = f"app-{db['seq']:04d}"
+    now = datetime.now(timezone.utc).isoformat()
     entry = {
         "entry_id": entry_id,
         "job_url": job_url,
@@ -87,9 +100,11 @@ def create_entry(
         "documents": documents or {},
         "profile_version": profile_version,
         "needs_update": False,
+        "contact_domain": contact_domain,
         "versions": [],
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "status_history": [{"from": None, "to": status, "at": now, "source": "created"}],
+        "created_at": now,
+        "updated_at": now,
     }
     db["entries"][entry_id] = entry
     _save(db)
@@ -124,14 +139,26 @@ def list_entries() -> dict:
 
 
 @mcp.tool()
-def update_status(entry_id: str, status: str) -> dict:
-    """Change an entry's status (e.g. mark submitted after the human applies)."""
+def update_status(entry_id: str, status: str, source: str = "human",
+                  note: str = "", contact_domain: str = "") -> dict:
+    """Change an entry's status (e.g. mark submitted, interviewing, offer). Each
+    change is appended to `status_history` with its `source` ("human", "email",
+    …) and an optional `note` (e.g. the email subject that drove it), so an
+    auto-applied change is always traceable to what caused it. `contact_domain`,
+    if given, is stored for later email matching."""
     db = _load()
     entry = db["entries"].get(entry_id)
     if not entry:
         return {"error": f"no entry {entry_id}"}
+    now = datetime.now(timezone.utc).isoformat()
+    prev = entry.get("status")
+    if status != prev:
+        entry.setdefault("status_history", []).append(
+            {"from": prev, "to": status, "at": now, "source": source, "note": note})
     entry["status"] = status
-    entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+    if contact_domain:
+        entry["contact_domain"] = contact_domain
+    entry["updated_at"] = now
     _save(db)
     return _public(entry)
 
@@ -166,6 +193,10 @@ def update_documents(entry_id: str, documents: dict, note: str = "",
         entry["profile_version"] = profile_version
         entry["needs_update"] = False
     if status is not None:
+        if status != entry.get("status"):
+            entry.setdefault("status_history", []).append(
+                {"from": entry.get("status"), "to": status, "at": now,
+                 "source": "refresh", "note": note})
         entry["status"] = status
     if score is not None:
         entry["score"] = score
