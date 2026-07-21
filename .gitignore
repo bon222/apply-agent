@@ -11,6 +11,9 @@ __pycache__/
 # Runtime state — profile version counter, bumped on every profile save
 server-profile/data/profile_version.json
 
+# Runtime state — the email stub's fake inbox (re-seeded on first run)
+applyagent-client/email_inbox.json
+
 # Environment
 .env
 

@@ -19,6 +19,13 @@
       "args": ["servers/tracker_stub.py"],
       "enabled": true,
       "description": "Tracker stub — application state. Swap for the real server later, no client changes."
+    },
+    "email": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["servers/email_stub.py"],
+      "enabled": true,
+      "description": "Email stub — read-only inbox (envelopes + sender auth + untrusted bodies) for status auto-update. Swap for real Gmail/IMAP later, no client changes."
     }
   }
 }
