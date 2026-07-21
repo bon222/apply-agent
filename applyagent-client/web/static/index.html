@@ -69,6 +69,10 @@
   .b-rejected { background:#30363d; color:#8b949e; }
   .b-submitted { background:#0d2a4d; color:#58a6ff; }
   .b-shortlisted { background:#2a1a47; color:#bc8cff; }
+  .b-interviewing { background:#0d2a4d; color:#58a6ff; }
+  .b-offer { background:#03361a; color:#3fb950; }
+  .b-declined { background:#3d1516; color:#f85149; }
+  .b-ghosted { background:#30363d; color:#8b949e; }
   .b-stale { background:#3b2f00; color:#e3b341; border:1px dashed #e3b341; }
 
   .stale-banner { margin:10px 18px 4px; padding:9px 12px; border:1px solid var(--amber);
@@ -121,6 +125,38 @@
     pointer-events:none; z-index:50; }
   .toast.show { opacity:1; } .toast.err { background:var(--red); }
 
+  /* ---- dashboard table ---- */
+  .dash-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+  .dash-head .title { font-size:20px; font-weight:700; }
+  .dash-filters { display:flex; gap:6px; flex-wrap:wrap; margin-left:auto; }
+  .chip { font-size:12px; padding:4px 10px; border-radius:16px; border:1px solid var(--border);
+    background:var(--panel2); color:var(--muted); cursor:pointer; }
+  .chip.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .dash-stats { display:flex; gap:14px; flex-wrap:wrap; margin-bottom:16px; }
+  .stat { background:var(--panel); border:1px solid var(--border); border-radius:10px;
+    padding:10px 16px; min-width:92px; }
+  .stat .n { font-size:22px; font-weight:800; } .stat .l { font-size:11px; color:var(--muted);
+    text-transform:uppercase; letter-spacing:.5px; }
+  .stat.warn .n { color:var(--amber); }
+  .tbl-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
+  table.dash { border-collapse:collapse; width:100%; font-size:13px; min-width:760px; }
+  table.dash th { text-align:left; padding:9px 12px; color:var(--muted); font-size:11px;
+    text-transform:uppercase; letter-spacing:.5px; border-bottom:1px solid var(--border);
+    background:var(--panel); position:sticky; top:0; cursor:pointer; user-select:none; white-space:nowrap; }
+  table.dash td { padding:9px 12px; border-bottom:1px solid var(--border); vertical-align:middle; }
+  table.dash tr:last-child td { border-bottom:0; }
+  table.dash tbody tr:hover { background:var(--panel2); }
+  table.dash .role { font-weight:600; cursor:pointer; }
+  table.dash .co { color:var(--muted); font-size:12px; }
+  table.dash a.joblink { color:var(--accent2); text-decoration:none; }
+  table.dash a.joblink:hover { text-decoration:underline; }
+  table.dash .doclink { color:var(--text); border:1px solid var(--border); border-radius:6px;
+    padding:2px 7px; font-size:11px; text-decoration:none; margin-right:4px; white-space:nowrap; }
+  table.dash .doclink:hover { background:var(--panel2); }
+  table.dash select { background:var(--panel2); color:var(--text); border:1px solid var(--border);
+    border-radius:6px; padding:4px 6px; font-size:12px; font-family:inherit; }
+  .dash-empty { color:var(--muted); padding:30px; text-align:center; }
+
   /* ---- profile editor ---- */
   .pf h2 { font-size:15px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted);
     border-bottom:1px solid var(--border); padding-bottom:6px; margin:26px 0 12px; display:flex;
@@ -144,7 +180,8 @@
 <header>
   <h1>🎯 ApplyAgent</h1>
   <span class="sub">draft → review → approve · a human confirms every submission</span>
-  <button class="ghost" style="margin-left:auto" onclick="showProfile()">👤 My profile</button>
+  <button class="ghost" style="margin-left:auto" onclick="showDashboard()">📊 Dashboard</button>
+  <button class="ghost" onclick="showProfile()">👤 My profile</button>
 </header>
 
 <div class="wrap">
@@ -468,6 +505,87 @@ async function pollRefreshAll(run_id){
   }catch(e){ toast('Error: '+e.message,true); }
 }
 
+// ---- dashboard: every application in one table ----
+const OUTCOME_OPTS = ['submitted','interviewing','offer','declined','ghosted'];
+const SETTABLE = ['ready_to_submit','rejected',...OUTCOME_OPTS];
+let dashFilter='all', dashSort={key:'updated_at',dir:-1};
+
+async function showDashboard(){
+  selected=null;
+  const data=await jget('/api/entries');
+  window._dashEntries=(data.entries||[]);
+  renderDashboard();
+}
+function setFilter(f){ dashFilter=f; renderDashboard(); }
+function setSort(k){ if(dashSort.key===k) dashSort.dir*=-1; else dashSort={key:k,dir:1}; renderDashboard(); }
+
+function renderDashboard(){
+  const all=window._dashEntries||[];
+  const counts={}; all.forEach(e=>counts[e.status]=(counts[e.status]||0)+1);
+  const staleN=all.filter(e=>e.needs_update&&e.has_documents).length;
+  let rows=dashFilter==='all'?all.slice():all.filter(e=>e.status===dashFilter);
+  const k=dashSort.key;
+  rows.sort((a,b)=>{ let x=a[k],y=b[k]; if(k==='score'){x=x??-1;y=y??-1;}
+    x=x==null?'':x; y=y==null?'':y; return (x<y?-1:x>y?1:0)*dashSort.dir; });
+
+  const arrow=k=>dashSort.key===k?(dashSort.dir<0?' ▾':' ▴'):'';
+  const stat=(n,l,warn=false)=>`<div class="stat${warn?' warn':''}"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  const filters=['all',...Object.keys(counts)].map(s=>
+    `<span class="chip ${dashFilter===s?'on':''}" onclick="setFilter('${s}')">${s==='all'?'All':label(s)} ${s==='all'?all.length:counts[s]}</span>`).join('');
+
+  const body = rows.length ? rows.map(e=>{
+    const sc=(typeof e.score==='number')?Math.round(e.score*100)+'%':'—';
+    const pos=e.position||'(role not identified)';
+    const co=e.company&&e.company!=='Unknown'?e.company:'';
+    const upd=(e.updated_at||'').slice(0,10);
+    const docs=e.has_documents
+      ? `<a class="doclink" href="/api/entries/${e.entry_id}/print/resume" target="_blank">CV</a>`+
+        `<a class="doclink" href="/api/entries/${e.entry_id}/print/cover_letter" target="_blank">Cover</a>`
+      : '<span class="co">—</span>';
+    const opts=SETTABLE.map(s=>`<option value="${s}" ${e.status===s?'selected':''}>${label(s)}</option>`).join('');
+    // draft-stage statuses that aren't user-settable still need to show as the current value
+    const cur=SETTABLE.includes(e.status)?'':`<option value="${e.status}" selected>${label(e.status)}</option>`;
+    return `<tr>
+      <td><div class="role" onclick="selectEntry('${e.entry_id}')">${escapeHtml(pos)}
+        ${e.needs_update&&e.has_documents?'<span class="badge b-stale">⟳</span>':''}</div>
+        <div class="co">${escapeHtml(co||'—')} · ${e.entry_id}</div></td>
+      <td><a class="joblink" href="${escapeHtml(e.job_url)}" target="_blank" title="${escapeHtml(e.job_url)}">↗ posting</a></td>
+      <td>${docs}</td>
+      <td><select onchange="dashSetStatus('${e.entry_id}',this.value)">${cur}${opts}</select></td>
+      <td>${sc}</td>
+      <td class="co">${upd}</td></tr>`;
+  }).join('') : `<tr><td colspan="6" class="dash-empty">No applications in this view.</td></tr>`;
+
+  document.getElementById('detail').innerHTML=`
+    <div class="dash-head"><div class="title">📊 Application tracker</div>
+      <div class="dash-filters">${filters}</div>
+      <button class="ghost" onclick="document.getElementById('detail').innerHTML=emptyDetail()">← Back</button></div>
+    <div class="dash-stats">
+      ${stat(all.length,'Total')}
+      ${stat(counts['interviewing']||0,'Interviewing')}
+      ${stat(counts['offer']||0,'Offers')}
+      ${stat(counts['submitted']||0,'Submitted')}
+      ${stat(staleN,'Stale',staleN>0)}
+    </div>
+    <div class="tbl-wrap"><table class="dash">
+      <thead><tr>
+        <th onclick="setSort('position')">Role / Company${arrow('position')}</th>
+        <th>Job</th><th>Docs</th>
+        <th onclick="setSort('status')">Status${arrow('status')}</th>
+        <th onclick="setSort('score')">Fit${arrow('score')}</th>
+        <th onclick="setSort('updated_at')">Updated${arrow('updated_at')}</th>
+      </tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>`;
+}
+async function dashSetStatus(id, status){
+  try{ await jpost('/api/entries/'+id+'/status',{status});
+    toast('Status → '+label(status));
+    const e=(window._dashEntries||[]).find(x=>x.entry_id===id); if(e) e.status=status;
+    renderDashboard();
+  }catch(err){ toast('Failed: '+err.message,true); showDashboard(); }
+}
+
 // ---- profile editor (structured KB — saved via the profile agent, a gated write) ----
 let profileDoc=null, profileKb=0;
 const lines=t=>(t||'').split('\n').map(s=>s.trim()).filter(Boolean);
@@ -603,7 +721,8 @@ async function saveProfile(){
 
 // ---- utils ----
 function label(s){ return ({pending_review:'Pending review',ready_to_submit:'Ready to submit',
-  flagged:'Flagged',rejected:'Rejected',submitted:'Submitted',shortlisted:'Shortlisted'})[s]||s; }
+  flagged:'Flagged',rejected:'Rejected',submitted:'Submitted',shortlisted:'Shortlisted',
+  interviewing:'Interviewing',offer:'Offer',declined:'Declined',ghosted:'Ghosted'})[s]||s; }
 function escapeHtml(s){ return (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 document.getElementById('url').addEventListener('keydown',e=>{ if(e.key==='Enter') startApply(); });

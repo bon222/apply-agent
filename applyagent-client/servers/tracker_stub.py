@@ -60,6 +60,9 @@ def _public(entry: dict) -> dict:
     """Entry view without the (potentially large/PII) documents blob. Archived
     versions are summarized (metadata only) for the same reason."""
     out = {k: v for k, v in entry.items() if k not in ("documents", "versions")}
+    # the dashboard needs to know a draft exists without shipping the whole blob
+    docs = entry.get("documents") or {}
+    out["has_documents"] = bool(docs.get("resume") or docs.get("draft"))
     versions = entry.get("versions") or []
     if versions:
         out["versions"] = [{k: v[k] for k in ("at", "profile_version", "note") if k in v}

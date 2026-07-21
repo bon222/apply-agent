@@ -89,6 +89,10 @@ class ScreenReq(BaseModel):
     urls: list[str]
 
 
+class StatusReq(BaseModel):
+    status: str
+
+
 # --- profile (structured KB editing via the profile agent) ---------------------
 @app.get("/api/profile")
 async def api_profile_get():
@@ -270,12 +274,26 @@ async def api_entry(entry_id: str):
     }
 
 
-async def _set_status(entry_id: str, status: str):
+async def _set_status(entry_id: str, status: str, source: str = "human", note: str = ""):
     res = await state.tracker.call(
-        "tracker_update_status", {"entry_id": entry_id, "status": status})
+        "tracker_update_status",
+        {"entry_id": entry_id, "status": status, "source": source, "note": note})
     if isinstance(res, dict) and res.get("error"):
         raise HTTPException(404, res["error"])
     return res
+
+
+# Statuses the dashboard's inline control may set by hand (the email agent adds
+# the OUTCOME ones automatically; these are the human-settable superset).
+_SETTABLE_STATUSES = {"ready_to_submit", "rejected", "submitted",
+                      "interviewing", "offer", "declined", "ghosted"}
+
+
+@app.post("/api/entries/{entry_id}/status")
+async def api_status(entry_id: str, req: StatusReq):
+    if req.status not in _SETTABLE_STATUSES:
+        raise HTTPException(422, f"status must be one of {sorted(_SETTABLE_STATUSES)}")
+    return await _set_status(entry_id, req.status, source="human")
 
 
 @app.post("/api/entries/{entry_id}/approve")
