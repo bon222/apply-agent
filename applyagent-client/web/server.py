@@ -37,7 +37,7 @@ RUNS: dict[str, dict] = {}
 
 
 class _State:
-    cfg = manager = orch = tracker = profile = None
+    cfg = manager = orch = tracker = profile = email = None
 
 
 state = _State()
@@ -63,6 +63,7 @@ async def lifespan(app: FastAPI):
         state.manager = manager
         state.tracker = agents["tracker"]
         state.profile = agents["profile"]
+        state.email = agents.get("email")
         state.orch = Orchestrator(cfg, manager, agents, llm, logger)
         yield
     finally:
@@ -222,6 +223,35 @@ async def _run_refresh_all(run_id: str):
         RUNS[run_id].update(status="done", stage="done", result=result)
     except Exception as e:  # noqa: BLE001
         RUNS[run_id].update(status="error", stage="error", error=str(e))
+
+
+@app.post("/api/email/sync")
+async def api_email_sync():
+    """Check the inbox and auto-update / propose statuses. The user clicking
+    'Check email' is the batch approval; auto-applies run under auto_approve and
+    are logged with source=email. Runs in the background → poll /api/runs/{id}."""
+    run_id = uuid.uuid4().hex[:8]
+    RUNS[run_id] = {"status": "running", "stage": "email", "message": "",
+                    "result": None, "error": None}
+
+    async def _run():
+        try:
+            result = await state.orch.sync_email()
+            RUNS[run_id].update(status="done", stage="done", result=result)
+        except Exception as e:  # noqa: BLE001
+            RUNS[run_id].update(status="error", stage="error", error=str(e))
+    asyncio.create_task(_run())
+    return {"run_id": run_id}
+
+
+@app.post("/api/email/dismiss/{message_id}")
+async def api_email_dismiss(message_id: str):
+    """Dismiss a suggestion: mark the message read so it won't resurface. Routed
+    through the email agent so the read/write policy + audit log apply."""
+    res = await state.email.call("email_mark_read", {"message_id": message_id})
+    if isinstance(res, dict) and res.get("error"):
+        raise HTTPException(404, res["error"])
+    return res
 
 
 @app.post("/api/refresh-all")

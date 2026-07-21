@@ -156,6 +156,16 @@
   table.dash select { background:var(--panel2); color:var(--text); border:1px solid var(--border);
     border-radius:6px; padding:4px 6px; font-size:12px; font-family:inherit; }
   .dash-empty { color:var(--muted); padding:30px; text-align:center; }
+  .sugg-panel { margin:14px 0 4px; }
+  .sugg { display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:var(--panel);
+    border:1px solid var(--border); border-left:3px solid var(--accent2); border-radius:8px;
+    padding:9px 12px; margin-bottom:8px; font-size:13px; }
+  .sugg.warn { border-left-color:var(--amber); }
+  .sugg .txt { flex:1; min-width:200px; }
+  .sugg .muted { color:var(--muted); font-size:12px; }
+  .sugg .acts { display:flex; gap:6px; }
+  .sugg button { padding:5px 10px; font-size:12px; }
+  .applied-note { color:var(--green); font-size:12px; margin-bottom:8px; }
 
   /* ---- profile editor ---- */
   .pf h2 { font-size:15px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted);
@@ -559,7 +569,9 @@ function renderDashboard(){
   document.getElementById('detail').innerHTML=`
     <div class="dash-head"><div class="title">📊 Application tracker</div>
       <div class="dash-filters">${filters}</div>
+      <button id="email-btn" onclick="checkEmail()">✉ Check email</button>
       <button class="ghost" onclick="document.getElementById('detail').innerHTML=emptyDetail()">← Back</button></div>
+    <div id="sugg-panel" class="sugg-panel">${renderSuggestions()}</div>
     <div class="dash-stats">
       ${stat(all.length,'Total')}
       ${stat(counts['interviewing']||0,'Interviewing')}
@@ -584,6 +596,58 @@ async function dashSetStatus(id, status){
     const e=(window._dashEntries||[]).find(x=>x.entry_id===id); if(e) e.status=status;
     renderDashboard();
   }catch(err){ toast('Failed: '+err.message,true); showDashboard(); }
+}
+
+// ---- email-driven status sync (auto-apply verified senders, propose the rest) ----
+let emailSync=null;  // last sync result: {applied, suggestions, ...}
+function renderSuggestions(){
+  if(!emailSync) return '';
+  const parts=[];
+  if(emailSync.applied&&emailSync.applied.length)
+    parts.push(`<div class="applied-note">✓ Auto-updated ${emailSync.applied.length} application(s) from verified email — see each row's status.</div>`);
+  (emailSync.suggestions||[]).forEach(s=>{
+    const warn=!s.auth_ok;
+    parts.push(`<div class="sugg ${warn?'warn':''}">
+      <div class="txt"><b>${escapeHtml(s.company||'?')}</b> — suggests
+        <b>${label(s.target_status)}</b>
+        <span class="muted">· from ${escapeHtml(s.from_domain||'')} · ${escapeHtml(s.subject||'')}</span>
+        <div class="muted">${warn?'⚠ unverified sender (failed DKIM/DMARC) — confirm only if you trust it. ':''}${escapeHtml(s.why_not_auto||'')}</div></div>
+      <div class="acts">
+        <button class="green" onclick="confirmSugg('${s.entry_id}','${s.target_status}','${s.message_id}')">Confirm</button>
+        <button class="ghost" onclick="dismissSugg('${s.message_id}')">Dismiss</button></div></div>`);
+  });
+  return parts.join('');
+}
+function refreshSuggPanel(){ const el=document.getElementById('sugg-panel'); if(el) el.innerHTML=renderSuggestions(); }
+
+async function checkEmail(){
+  const btn=document.getElementById('email-btn'); if(btn){btn.disabled=true;btn.textContent='Checking…';}
+  try{ const {run_id}=await jpost('/api/email/sync'); await pollEmail(run_id); }
+  catch(e){ toast('Failed: '+e.message,true); }
+  finally{ const b=document.getElementById('email-btn'); if(b){b.disabled=false;b.textContent='✉ Check email';} }
+}
+async function pollEmail(run_id){
+  const run=await jget('/api/runs/'+run_id);
+  if(run.status==='running'){ await new Promise(r=>setTimeout(r,1200)); return pollEmail(run_id); }
+  if(run.status==='error'){ toast('Error: '+run.error,true); return; }
+  emailSync=run.result;
+  const c=emailSync.counts;
+  await showDashboard();  // reloads entries (auto-applied statuses) + re-renders, keeps emailSync
+  toast(`Email: ${c.applied} auto-updated, ${c.suggestions} to confirm, ${c.unmatched} unmatched`);
+}
+async function confirmSugg(entryId, status, messageId){
+  try{ await jpost('/api/entries/'+entryId+'/status',{status});
+    await jpost('/api/email/dismiss/'+messageId);           // mark read so it won't resurface
+    if(emailSync) emailSync.suggestions=emailSync.suggestions.filter(s=>s.message_id!==messageId);
+    const e=(window._dashEntries||[]).find(x=>x.entry_id===entryId); if(e) e.status=status;
+    toast('Confirmed → '+label(status)); renderDashboard();
+  }catch(e){ toast('Failed: '+e.message,true); }
+}
+async function dismissSugg(messageId){
+  try{ await jpost('/api/email/dismiss/'+messageId);
+    if(emailSync) emailSync.suggestions=emailSync.suggestions.filter(s=>s.message_id!==messageId);
+    refreshSuggPanel(); toast('Dismissed');
+  }catch(e){ toast('Failed: '+e.message,true); }
 }
 
 // ---- profile editor (structured KB — saved via the profile agent, a gated write) ----
