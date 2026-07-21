@@ -93,6 +93,13 @@ AGENT_SPECS = {
         "profile_update_profile",   # a WRITE — always passes the approval gate
     ]),
     "tracker": ("tracker_agent.md", ["tracker_*"]),
+    # Read-only inbox access. Driven ONLY via .call() by the orchestrator — the
+    # classifying LLM never gets these tools, so an injected email body can't act.
+    "email": ("email_agent.md", [
+        "email_list_messages",
+        "email_get_message",
+        "email_mark_read",
+    ]),
 }
 
 
