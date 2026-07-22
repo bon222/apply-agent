@@ -26,4 +26,16 @@ server1-profile-fit/
 # Dev/session artifacts — not part of the project
 CLAUDE.md
 .claude/
+.agents/
+
+# Superseded local course exports — retained on disk, excluded from submission.
+ApplyAgent - Assignment 3 - Testing and Validation.docx
+ApplyAgent - Assignment 3 - Testing and Validation.pdf
+ApplyAgent - Project 2 - Repository Link.docx
+ApplyAgent - Project 2 - Repository Link.pdf
+Starting the web page with the profile server not started and then again with it started.docx
+
+# Render/inspection intermediates; keep only the final PDF under output/pdf/.
+output/report-render/
+output/pdf-qa/
 applyagent-client/HANDOFF.md

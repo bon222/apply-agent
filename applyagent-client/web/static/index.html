@@ -37,6 +37,10 @@
   button.green { background:var(--green); } button.amber { background:var(--amber); color:#111; }
   button.red { background:var(--red); }
   button:disabled { opacity:.5; cursor:not-allowed; }
+  a.btn { display:inline-flex; align-items:center; border-radius:8px; padding:9px 14px;
+    font-weight:600; font-size:13px; color:var(--text); border:1px solid var(--border);
+    text-decoration:none; white-space:nowrap; }
+  a.btn:hover { background:var(--panel2); }
 
   .progress { font-size:12px; color:var(--muted); display:none; }
   .progress.show { display:block; margin-top:12px; }
@@ -50,6 +54,8 @@
 
   .list-head { display:flex; justify-content:space-between; align-items:center;
     padding:12px 18px 8px; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.5px; }
+  .list-tools { display:flex; align-items:center; gap:6px; }
+  .list-tools input { width:116px; padding:5px 8px; font-size:11px; text-transform:none; }
   .entry { padding:11px 18px; border-bottom:1px solid var(--border); cursor:pointer; }
   .entry:hover { background:var(--panel2); }
   .entry:hover .del { opacity:1; }
@@ -124,6 +130,13 @@
     color:#fff; padding:10px 18px; border-radius:8px; font-weight:600; opacity:0; transition:opacity .2s;
     pointer-events:none; z-index:50; }
   .toast.show { opacity:1; } .toast.err { background:var(--red); }
+  .timeline { list-style:none; margin:0; padding:0 16px 12px; }
+  .timeline li { border-left:2px solid var(--border); padding:2px 0 12px 13px; position:relative; }
+  .timeline li::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--accent2);
+    position:absolute; left:-5px; top:7px; }
+  .timeline .when { color:var(--muted); font-size:11px; }
+  .setup-error { white-space:pre-wrap; text-align:left; max-width:780px; margin:0 auto;
+    background:var(--panel); border:1px solid var(--amber); border-radius:10px; padding:16px; }
 
   /* ---- dashboard table ---- */
   .dash-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
@@ -184,14 +197,24 @@
   .pf-save { position:sticky; bottom:0; background:var(--bg); padding:14px 0 18px; margin-top:10px;
     border-top:1px solid var(--border); display:flex; gap:10px; align-items:center; }
   .pf-hint { color:var(--muted); font-size:12px; }
+
+  @media (max-width: 800px) {
+    header { flex-wrap:wrap; }
+    header .sub { width:100%; order:3; }
+    .wrap { display:block; height:auto; }
+    .left { border-right:0; border-bottom:1px solid var(--border); max-height:48vh; }
+    .right { min-height:52vh; padding:18px 14px; }
+    .paper { padding:24px 20px; }
+    .dash-filters { margin-left:0; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>🎯 ApplyAgent</h1>
   <span class="sub">draft → review → approve · a human confirms every submission</span>
-  <button class="ghost" style="margin-left:auto" onclick="showDashboard()">📊 Dashboard</button>
-  <button class="ghost" onclick="showProfile()">👤 My profile</button>
+  <button class="ghost needs-ready" style="margin-left:auto" onclick="showDashboard()">📊 Dashboard</button>
+  <button class="ghost needs-ready" onclick="showProfile()">👤 My profile</button>
 </header>
 
 <div class="wrap">
@@ -199,8 +222,8 @@
     <div class="apply">
       <label for="url">Apply to a job posting</label>
       <div class="row">
-        <input type="text" id="url" placeholder="https://…  (paste a job URL)" autocomplete="off">
-        <button id="go" onclick="startApply()">Apply</button>
+        <input type="url" id="url" placeholder="https://…  (paste a job URL)" autocomplete="off">
+        <button class="needs-ready" id="go" onclick="startApply()">Apply</button>
       </div>
       <div class="progress" id="progress">
         <div id="progress-msg">Working…</div>
@@ -211,12 +234,13 @@
       <summary>🔍 Bulk screen postings (no drafts — score &amp; shortlist only)</summary>
       <textarea id="screen-urls" rows="4" placeholder="one job URL per line"></textarea>
       <div class="hint">Each posting is scored in its own isolated sub-agent, then recorded as
-        <b>shortlisted</b> or <b>flagged</b>. Draft the keepers afterwards with Apply.</div>
-      <div class="row"><button id="screen-go" onclick="startScreen()">Screen</button>
+        <b>shortlisted</b> or <b>flagged</b>. Open a shortlisted result to draft it in place.</div>
+      <div class="row"><button class="needs-ready" id="screen-go" onclick="startScreen()">Screen</button>
         <span class="progress" id="screen-progress" style="align-self:center"></span></div>
     </details>
-    <div class="list-head"><span>Applications</span>
-      <button class="ghost" style="padding:4px 10px" onclick="loadEntries()">↻</button></div>
+    <div class="list-head"><span>Applications</span><div class="list-tools">
+      <input type="text" id="entry-search" placeholder="filter…" aria-label="Filter applications" oninput="renderEntryList()">
+      <button class="ghost needs-ready" title="Refresh applications" aria-label="Refresh applications" style="padding:4px 10px" onclick="loadEntries()">↻</button></div></div>
     <div id="stale-banner"></div>
     <div id="entries"></div>
   </div>
@@ -224,29 +248,65 @@
   <div class="col right" id="detail"></div>
 </div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 const APPLY_STAGES = [
   ["fetching","Fetching job posting"], ["reading","Identifying company & role"],
   ["scoring","Scoring fit"], ["evidence","Retrieving evidence"],
-  ["drafting","Drafting documents"], ["reviewing","Reviewing draft"],
+  ["drafting","Drafting / improving documents"], ["reviewing","Reviewing quality & grounding"],
   ["recording","Saving for review"], ["done","Ready for review"],
 ];
 const REVISE_STAGES = [
-  ["drafting","Applying your changes"], ["reviewing","Re-reviewing draft"],
+  ["drafting","Applying changes / improvements"], ["reviewing","Reviewing quality & grounding"],
   ["recording","Saving revised draft"], ["done","Done"],
 ];
 let selected = null;
+let currentView='home', sidebarEntries=[], toastTimer=null;
+let profileDirty=false;
 
 function emptyDetail(){ return `<div class="empty">Paste a job URL on the left and click <b>Apply</b>.<br>
   ApplyAgent will fetch it, score your fit, and — if it's a good match —
   draft a résumé + cover letter for you to review here.</div>`; }
 function toast(msg, err=false){ const t=document.getElementById('toast');
-  t.textContent=msg; t.className='toast show'+(err?' err':''); setTimeout(()=>t.className='toast',2400); }
-async function jget(u){ const r=await fetch(u); if(!r.ok) throw new Error((await r.json()).detail||r.status); return r.json(); }
-async function jpost(u,body){ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},
-  body:body?JSON.stringify(body):null}); if(!r.ok) throw new Error((await r.json()).detail||r.status); return r.json(); }
+  if(toastTimer) clearTimeout(toastTimer);
+  t.textContent=msg; t.className='toast show'+(err?' err':'');
+  toastTimer=setTimeout(()=>t.className='toast',Math.min(6500,Math.max(2600,msg.length*42))); }
+async function requestJson(u, options={}){
+  const r=await fetch(u,options); let data={};
+  try{ data=await r.json(); }catch(_e){ data={detail:`HTTP ${r.status}`}; }
+  if(!r.ok) throw new Error(data.detail||data.setup_error||`HTTP ${r.status}`);
+  return data;
+}
+const jget=u=>requestJson(u);
+const jpost=(u,body)=>requestJson(u,{method:'POST',headers:{'Content-Type':'application/json'},
+  body:body?JSON.stringify(body):null});
+
+function canLeaveProfile(){
+  return currentView!=='profile'||!profileDirty||confirm('Discard unsaved profile changes?');
+}
+function goHome(){ if(!canLeaveProfile()) return; currentView='home'; selected=null;
+  document.getElementById('detail').innerHTML=emptyDetail(); loadEntries(); }
+function safeUrl(value){ try{ const u=new URL(value); return ['http:','https:'].includes(u.protocol)?u.href:'#'; }
+  catch(_e){ return '#'; } }
+function formatDate(value){ if(!value) return ''; const d=new Date(value);
+  return isNaN(d.getTime())?String(value):d.toLocaleString([], {dateStyle:'medium',timeStyle:'short'}); }
+function renderSetup(error){
+  currentView='setup';
+  document.querySelectorAll('.needs-ready').forEach(el=>el.disabled=true);
+  document.getElementById('entries').innerHTML='<div class="empty">Services unavailable</div>';
+  document.getElementById('detail').innerHTML=`<div class="empty"><h2>ApplyAgent needs setup</h2>
+    <p>The interface is running, but a required service is unavailable.</p>
+    <div class="setup-error">${escapeHtml(error||'Unknown startup error')}</div>
+    <p>Fix the item above, restart the web server, then reload this page.</p>
+    <button onclick="location.reload()">↻ Reload</button></div>`;
+}
+async function bootstrap(){
+  try{ const health=await jget('/api/health'); if(!health.ready){ renderSetup(health.error); return; }
+    document.querySelectorAll('.needs-ready').forEach(el=>el.disabled=false);
+    await loadEntries();
+  }catch(e){ renderSetup('The web server could not be reached. '+e.message); }
+}
 
 function stagesHtml(stages, active){
   const ai=stages.findIndex(s=>s[0]===active);
@@ -263,7 +323,8 @@ async function startApply(){
   document.getElementById('stages').innerHTML=stagesHtml(APPLY_STAGES,'queued');
   document.getElementById('progress-msg').textContent='Working…';
   try{ const {run_id}=await jpost('/api/apply',{url}); pollApply(run_id, go); }
-  catch(e){ toast('Failed: '+e.message,true); go.disabled=false; }
+  catch(e){ toast('Failed: '+e.message,true); go.disabled=false;
+    document.getElementById('progress').className='progress'; }
 }
 async function pollApply(run_id, go){
   try{
@@ -279,38 +340,47 @@ async function pollApply(run_id, go){
     document.getElementById('url').value='';
     await loadEntries();
     if(res.entry_id) selectEntry(res.entry_id);
-    toast(res.status==='pending_review'?'Draft ready — review it below'
+    toast(res.status==='existing'?`Already tracked as ${res.entry_id} (${label(res.current_status)}) — opened existing entry`
+      :res.status==='pending_review'?(res.review_pass?'Draft cleared automated review — inspect it below'
+        :'Draft needs changes — automated review gate not cleared')
       :'Flagged: '+(res.rating||'poor fit')+' — recorded, not applied');
-  }catch(e){ toast('Error: '+e.message,true); go.disabled=false; }
+  }catch(e){ toast('Error: '+e.message,true); go.disabled=false;
+    document.getElementById('progress').className='progress'; }
 }
 
 // ---- entries list (by position / company / status) ----
 async function loadEntries(){
-  const data=await jget('/api/entries');
+  try{ const data=await jget('/api/entries'); sidebarEntries=(data.entries||[]).slice().reverse();
+    renderEntryList();
+  }catch(e){ document.getElementById('entries').innerHTML=`<div class="empty">Could not load applications.<br>${escapeHtml(e.message)}</div>`; }
+}
+function renderEntryList(){
   const el=document.getElementById('entries');
-  const entries=(data.entries||[]).slice().reverse();
-  const stale=entries.filter(e=>e.needs_update&&['pending_review','ready_to_submit','submitted'].includes(e.status));
+  const q=(document.getElementById('entry-search')?.value||'').trim().toLowerCase();
+  const entries=sidebarEntries.filter(e=>!q||[e.position,e.company,e.status,e.entry_id]
+    .some(v=>String(v||'').toLowerCase().includes(q)));
+  const stale=sidebarEntries.filter(e=>e.needs_update&&['pending_review','ready_to_submit'].includes(e.status));
   document.getElementById('stale-banner').innerHTML = stale.length ? `
     <div class="stale-banner"><span>⟳ ${stale.length} draft${stale.length>1?'s':''} built from an
       older profile</span>
       <button class="amber" style="padding:5px 10px;font-size:12px" onclick="refreshAll(${stale.length})">Refresh all</button></div>` : '';
-  if(!entries.length){ el.innerHTML='<div class="empty">No applications yet.</div>'; return; }
+  if(!entries.length){ el.innerHTML=`<div class="empty">${sidebarEntries.length?'No matching applications.':'No applications yet.'}</div>`; return; }
   el.innerHTML=entries.map(e=>{
     const sc=(typeof e.score==='number')?Math.round(e.score*100)+'%':'—';
     const pos=e.position||'(role not identified)';
     const co=e.company&&e.company!=='Unknown'?e.company:'';
-    return `<div class="entry ${e.entry_id===selected?'sel':''}" onclick="selectEntry('${e.entry_id}')">
+    return `<div class="entry ${e.entry_id===selected?'sel':''}" onclick="selectEntry(${jsarg(e.entry_id)})">
       <div class="entry-top"><div class="pos">${escapeHtml(pos)}</div>
-        <button class="del" title="Delete" onclick="event.stopPropagation();delEntry('${e.entry_id}')">🗑</button></div>
+        <button class="del" title="Delete" onclick="event.stopPropagation();delEntry(${jsarg(e.entry_id)})">🗑</button></div>
       <div class="co">${escapeHtml(co||'—')}</div>
-      <div class="meta"><span class="badge b-${e.status}">${label(e.status)}</span>
+      <div class="meta"><span class="badge b-${escapeHtml(e.status)}">${escapeHtml(label(e.status))}</span>
         ${e.needs_update?'<span class="badge b-stale">⟳ stale</span>':''}
         <span>fit ${sc}</span></div></div>`;
   }).join('');
 }
 async function delEntry(id){
   if(!confirm('Delete this application permanently?')) return;
-  try{ const r=await fetch('/api/entries/'+id,{method:'DELETE'}); if(!r.ok) throw new Error();
+  try{ await requestJson('/api/entries/'+id,{method:'DELETE'});
     toast('Deleted');
     if(selected===id){ selected=null; document.getElementById('detail').innerHTML=emptyDetail(); }
     loadEntries();
@@ -319,58 +389,96 @@ async function delEntry(id){
 
 // ---- detail ----
 async function selectEntry(id){
+  if(!canLeaveProfile()) return;
   selected=id;
-  const d=await jget('/api/entries/'+id);
-  renderDetail(d); await loadEntries();
+  currentView='detail'; profileDirty=false;
+  try{ const d=await jget('/api/entries/'+encodeURIComponent(id));
+    renderDetail(d); await loadEntries();
+  }catch(e){ toast('Could not open application: '+e.message,true); }
 }
 function renderDetail(d){
   const e=d.entry, st=e.status;
   const sc=(typeof e.score==='number')?Math.round(e.score*100)+'%':'—';
   const pos=e.position||'(role not identified)';
   const co=e.company&&e.company!=='Unknown'?e.company:'';
+  const jobUrl=safeUrl(e.job_url);
+  const openPosting=jobUrl==='#'?'':`<a class="btn" href="${escapeHtml(jobUrl)}" target="_blank" rel="noopener noreferrer">↗ Open posting</a>`;
+  const downloads=e.has_documents?`<button class="ghost" onclick="openPrint(${jsarg(e.entry_id)},'resume')">⤓ CV (PDF)</button>
+    <button class="ghost" onclick="openPrint(${jsarg(e.entry_id)},'cover_letter')">⤓ Cover letter (PDF)</button>`:'';
   let guide='', actions='', paper='';
+  const reviewScore=typeof e.review_quality_score==='number'?Math.round(e.review_quality_score):null;
+  const reviewConfidence=typeof e.review_confidence==='number'?Math.round(e.review_confidence*100):null;
+  const reviewStat=reviewScore==null?'':` · quality ${reviewScore}/100 · confidence ${reviewConfidence}%`;
   // Only entries that HAVE a draft can be refreshed (screen records have no docs).
-  const staleGuide = (e.needs_update && ['pending_review','ready_to_submit','submitted'].includes(st))
+  const staleGuide = (e.needs_update && ['pending_review','ready_to_submit'].includes(st))
     ? `<div class="guide warn">⟳ <b>This draft is stale.</b>
     Your profile changed since it was written (draft used profile v${e.profile_version??'?'}).
     <b>Refresh</b> re-scores and redrafts it from your current profile — the old version is archived.
-    <div class="actions" style="margin-bottom:0"><button class="amber" onclick="refreshEntry('${e.entry_id}')">⟳ Refresh draft</button></div>
+    <div class="actions" style="margin-bottom:0"><button class="amber" data-refresh-entry onclick="refreshEntry(${jsarg(e.entry_id)})">⟳ Refresh draft</button></div>
     <div class="progress" id="refresh-progress"><ul class="stages" id="refresh-stages"></ul></div></div>` : '';
 
   if(st==='pending_review'){
-    guide=`<div class="guide">📝 <b>Draft ready for your review.</b> Read the document below,
-      check the reviewer's audit, then <b>Approve</b>, <b>Request changes</b> (an agent redoes it),
-      or <b>Reject</b>. Nothing is submitted for you.</div>`;
-    actions=`<div class="actions">
-      <button class="green" onclick="act('${e.entry_id}','approve')">✓ Approve</button>
-      <button class="amber" onclick="startRevise()">✎ Request changes</button>
-      <button class="red" onclick="act('${e.entry_id}','reject')">✕ Reject</button>
-      <button class="ghost" onclick="openPrint('${e.entry_id}','resume')">⤓ CV (PDF)</button>
-      <button class="ghost" onclick="openPrint('${e.entry_id}','cover_letter')">⤓ Cover letter (PDF)</button></div>`;
+    if(e.review_pass===false){
+      guide=`<div class="guide warn">⚠ <b>Automated review needs attention${reviewStat}.</b>
+        The generator already used the reviewer's feedback for a bounded repair, but the final
+        draft did not clear the configured standard. Approval is blocked; inspect the audits and
+        request targeted changes.</div>`;
+      actions=`<div class="actions">
+        <button class="amber" onclick="startRevise()">✎ Request changes</button>
+        <button class="red" onclick="act(${jsarg(e.entry_id)},'reject',this)">✕ Reject</button>
+        ${downloads}</div>`;
+    }else{
+      guide=`<div class="guide">📝 <b>Draft ready for your review${reviewStat}.</b> Read the document below,
+        check the reviewer's audit, then <b>Approve</b>, <b>Request changes</b> (an agent redoes it),
+        or <b>Reject</b>. Nothing is submitted for you.</div>`;
+      actions=`<div class="actions">
+        <button class="green" onclick="act(${jsarg(e.entry_id)},'approve',this)">✓ Approve</button>
+        <button class="amber" onclick="startRevise()">✎ Request changes</button>
+        <button class="red" onclick="act(${jsarg(e.entry_id)},'reject',this)">✕ Reject</button>
+        ${downloads}</div>`;
+    }
   } else if(st==='ready_to_submit'){
     guide=`<div class="guide">✅ <b>Approved — ready to submit.</b> Open the posting, paste in the
       résumé + cover letter below, and submit it yourself. Then mark it submitted.</div>`;
     actions=`<div class="actions">
-      <button onclick="openPrint('${e.entry_id}','resume')">⤓ CV (PDF)</button>
-      <button onclick="openPrint('${e.entry_id}','cover_letter')">⤓ Cover letter (PDF)</button>
-      <a href="${escapeHtml(e.job_url)}" target="_blank"><button class="ghost">↗ Open posting</button></a>
+      ${downloads}${openPosting}
       <button class="amber" onclick="startRevise()">✎ Request changes</button>
-      <button class="ghost" onclick="act('${e.entry_id}','submitted')">Mark submitted</button></div>`;
+      <button class="ghost" onclick="act(${jsarg(e.entry_id)},'submitted',this)">Mark submitted</button></div>`;
   } else if(st==='shortlisted'){
     guide=`<div class="guide">★ <b>Shortlisted by bulk screening.</b> ${escapeHtml(e.reason||'')}<br>
       No draft exists yet — drafting stays a per-job decision. This screening record
       is kept for your audit trail.</div>`;
     actions=`<div class="actions">
-      <button onclick="draftShortlisted('${escapeHtml(e.job_url)}')">✎ Draft application</button>
-      <a href="${escapeHtml(e.job_url)}" target="_blank"><button class="ghost">↗ Open posting</button></a></div>`;
+      <button id="draft-shortlist-btn" onclick="draftShortlisted(${jsarg(e.entry_id)},this)">✎ Draft application</button>
+      ${openPosting}</div>
+      <div class="progress" id="draft-shortlist-progress"><ul class="stages" id="draft-shortlist-stages"></ul></div>`;
   } else if(st==='flagged'){
     guide=`<div class="guide warn">⚑ <b>Flagged — not applied.</b> ${escapeHtml(e.reason||'')}<br>
-      Recorded for your records; no documents were drafted.</div>`;
+      Recorded for your records; no documents were drafted. You can still override the fit
+      recommendation by moving it to your shortlist.</div>`;
+    actions=`<div class="actions"><button class="amber" onclick="act(${jsarg(e.entry_id)},'shortlist',this)">★ Move to shortlist</button>${openPosting}</div>`;
   } else if(st==='rejected'){
-    guide=`<div class="guide">🗑 <b>Rejected.</b> This draft was discarded. Re-run Apply on the URL
-      for a fresh draft, or delete it from the list.</div>`;
+    guide=`<div class="guide">🗑 <b>Not approved.</b> The draft is retained for audit and can be
+      reopened for review—there is no need to create another application.</div>`;
+    actions=`<div class="actions"><button onclick="act(${jsarg(e.entry_id)},'reopen',this)">↩ Reopen for review</button>${downloads}${openPosting}</div>`;
   } else if(st==='submitted'){
-    guide=`<div class="guide">📮 <b>Submitted</b> (by you). Nice.</div>`;
+    guide=`<div class="guide">📮 <b>Submitted.</b> Track the employer's next response from the dashboard or email sync.</div>`;
+    actions=`<div class="actions">${downloads}${openPosting}</div>`;
+  } else if(st==='interviewing'){
+    guide=`<div class="guide">💬 <b>Interviewing.</b> The application is active with the employer.</div>`;
+    actions=`<div class="actions">${downloads}${openPosting}</div>`;
+  } else if(st==='offer'){
+    guide=`<div class="guide">🎉 <b>Offer received.</b> This is a terminal tracker outcome; the full activity trail remains below.</div>`;
+    actions=`<div class="actions">${downloads}${openPosting}</div>`;
+  } else if(st==='declined'){
+    guide=`<div class="guide warn">Employer declined this application. The documents and history are retained.</div>`;
+    actions=`<div class="actions">${downloads}${openPosting}</div>`;
+  } else if(st==='ghosted'){
+    guide=`<div class="guide">No response was received. The application remains in your history.</div>`;
+    actions=`<div class="actions">${downloads}${openPosting}</div>`;
+  } else {
+    guide=`<div class="guide">This application is recorded but has not entered the drafting workflow.</div>`;
+    actions=`<div class="actions">${openPosting}</div>`;
   }
 
   if(d.resume_html) paper+=`<div class="paper-label">Résumé / CV</div>
@@ -379,33 +487,45 @@ function renderDetail(d){
     <div class="paper letter">${d.cover_letter_html}</div>`;
   if(d.coverage_notes_html) paper+=`<details style="margin-top:14px"><summary>📋 Coverage notes</summary>
     <div class="body review-body">${d.coverage_notes_html}</div></details>`;
-  const review = d.review_html ? `<details><summary>🔍 Reviewer audit (fabrication check)</summary>
-    <div class="body review-body">${d.review_html}</div></details>` : '';
+  const reviewAttempts=(d.review_attempts||[]).map((a,i)=>`<details${i===(d.review_attempts||[]).length-1?' open':''}>
+    <summary>🔍 Reviewer pass ${escapeHtml(String(a.pass||i+1))} · quality ${escapeHtml(String(Math.round(a.quality_score||0)))}/100 · confidence ${escapeHtml(String(Math.round((a.confidence||0)*100)))}% ${a.ready?'✓':'⚠'}</summary>
+    <div class="body review-body">${a.review_html||''}</div></details>`).join('');
+  const review = reviewAttempts || (d.review_html ? `<details><summary>🔍 Reviewer audit (fabrication check)</summary>
+    <div class="body review-body">${d.review_html}</div></details>` : '');
+  const history=(e.status_history||[]).slice().reverse().map(h=>`<li>
+    <div><b>${escapeHtml(h.from?label(h.from)+' → ':'Created as ')}${escapeHtml(label(h.to||''))}</b>
+      <span class="when"> · ${escapeHtml(formatDate(h.at))} · ${escapeHtml(h.source||'system')}</span></div>
+    ${h.note?`<div class="when">${escapeHtml(h.note)}</div>`:''}</li>`).join('');
+  const activity=history?`<details><summary>🕘 Activity & draft history${(e.versions||[]).length?` · ${(e.versions||[]).length} archived draft(s)`:''}</summary>
+    <ul class="timeline">${history}</ul></details>`:'';
 
   document.getElementById('detail').innerHTML=`
     <div class="detail-head">
       <div><div class="title">${escapeHtml(pos)}</div>
         <div class="co">${escapeHtml(co||'Company not identified')}</div>
-        <div style="margin-top:6px"><span class="badge b-${st}">${label(st)}</span>
-          <span style="color:var(--muted);font-size:12px"> · ${e.entry_id} · ${escapeHtml(e.rating||'')}</span></div>
-        <a href="${escapeHtml(e.job_url)}" target="_blank">${escapeHtml(e.job_url||'')}</a></div>
+        <div style="margin-top:6px"><span class="badge b-${escapeHtml(st)}">${escapeHtml(label(st))}</span>
+          <span style="color:var(--muted);font-size:12px"> · ${escapeHtml(e.entry_id)} · ${escapeHtml(e.rating||'')}</span></div>
+        ${jobUrl==='#'?'<span class="co">Invalid legacy job URL</span>':`<a href="${escapeHtml(jobUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.job_url||'')}</a>`}</div>
       <div style="text-align:right"><div class="score">${sc}</div>
         <div style="color:var(--muted);font-size:11px">fit score</div></div>
     </div>
-    ${staleGuide}${guide}${actions}${review}
+    ${staleGuide}${guide}${actions}${review}${activity}
     <div id="revisebox"></div>
     ${paper}`;
 }
 
-async function act(id, action){
-  if(action==='reject' && !confirm('Reject and discard this draft?')) return;
+async function act(id, action, btn){
+  if(action==='reject' && !confirm('Mark this draft as not approved? It will be retained and can be reopened.')) return;
+  if(action==='shortlist' && !confirm('Override the fit flag and move this job to your shortlist?')) return;
+  if(btn) btn.disabled=true;
   try{ await jpost('/api/entries/'+id+'/'+action);
     toast(action==='approve'?'Approved — ready to submit':action==='reject'?'Rejected'
-      :action==='submitted'?'Marked submitted':'Done');
+      :action==='submitted'?'Marked submitted':action==='shortlist'?'Moved to shortlist'
+      :action==='reopen'?'Reopened for review':'Done');
     selectEntry(id);
-  }catch(e){ toast('Failed: '+e.message,true); }
+  }catch(e){ toast('Failed: '+e.message,true); if(btn) btn.disabled=false; }
 }
-function openPrint(id, doc){ window.open('/api/entries/'+id+'/print/'+doc,'_blank'); }
+function openPrint(id, doc){ window.open('/api/entries/'+encodeURIComponent(id)+'/print/'+doc,'_blank','noopener'); }
 
 // ---- natural-language revise (agent redoes the application) ----
 function startRevise(){
@@ -422,22 +542,26 @@ function startRevise(){
   document.getElementById('revise-input').focus();
 }
 async function submitRevise(){
+  const entryId=selected;
   const instruction=document.getElementById('revise-input').value.trim();
   if(!instruction){ toast('Describe the change first',true); return; }
   document.getElementById('revise-go').disabled=true;
   document.getElementById('revise-progress').className='progress show';
   document.getElementById('revise-stages').innerHTML=stagesHtml(REVISE_STAGES,'queued');
-  try{ const {run_id}=await jpost('/api/entries/'+selected+'/revise',{instruction}); pollRevise(run_id); }
-  catch(e){ toast('Failed: '+e.message,true); }
+  try{ const {run_id}=await jpost('/api/entries/'+entryId+'/revise',{instruction}); pollRevise(run_id,entryId); }
+  catch(e){ toast('Failed: '+e.message,true); const b=document.getElementById('revise-go'); if(b) b.disabled=false;
+    const p=document.getElementById('revise-progress'); if(p) p.className='progress'; }
 }
-async function pollRevise(run_id){
+async function pollRevise(run_id, entryId){
   try{
     const run=await jget('/api/runs/'+run_id);
     const st=document.getElementById('revise-stages'); if(st) st.innerHTML=stagesHtml(REVISE_STAGES, run.stage);
-    if(run.status==='running'){ setTimeout(()=>pollRevise(run_id),1200); return; }
-    if(run.status==='error'){ toast('Error: '+run.error,true); return; }
-    toast('Revised — review the new draft'); selectEntry(selected);
-  }catch(e){ toast('Error: '+e.message,true); }
+    if(run.status==='running'){ setTimeout(()=>pollRevise(run_id,entryId),1200); return; }
+    if(run.status==='error'){ toast('Error: '+run.error,true); if(selected===entryId) selectEntry(entryId); return; }
+    toast(run.result.review_pass?'Revised — automated review passed; inspect the new draft'
+      :'Revised — automated review still needs attention');
+    if(selected===entryId) selectEntry(entryId); else loadEntries();
+  }catch(e){ toast('Error: '+e.message,true); if(selected===entryId) selectEntry(entryId); }
 }
 
 // ---- bulk screening (no drafts; one isolated sub-agent per posting) ----
@@ -447,8 +571,10 @@ const REFRESH_STAGES = [
   ["recording","Saving refreshed draft"], ["done","Done"],
 ];
 async function startScreen(){
-  const urls=(document.getElementById('screen-urls').value||'').split('\n').map(s=>s.trim()).filter(Boolean);
+  const raw=(document.getElementById('screen-urls').value||'').split('\n').map(s=>s.trim()).filter(Boolean);
+  const urls=[...new Set(raw)];
   if(!urls.length){ toast('Paste at least one URL',true); return; }
+  if(urls.length<raw.length) toast(`Removed ${raw.length-urls.length} duplicate URL(s) from this batch`);
   // This confirmation is the human BATCH approval (mirrors the CLI's approve_batch).
   if(!confirm(`Screen ${urls.length} posting(s)?\n\nEach is fetched and fit-scored in its own `+
       `isolated sub-agent, then recorded as shortlisted or flagged. No drafts are produced.`)) return;
@@ -456,7 +582,7 @@ async function startScreen(){
   const prog=document.getElementById('screen-progress');
   prog.className='progress show'; prog.textContent='Screening…';
   try{ const {run_id}=await jpost('/api/screen',{urls}); pollScreen(run_id, go, prog); }
-  catch(e){ toast('Failed: '+e.message,true); go.disabled=false; }
+  catch(e){ toast('Failed: '+e.message,true); go.disabled=false; prog.className='progress'; prog.textContent=''; }
 }
 async function pollScreen(run_id, go, prog){
   try{
@@ -468,37 +594,58 @@ async function pollScreen(run_id, go, prog){
     const r=run.result;
     document.getElementById('screen-urls').value='';
     await loadEntries();
-    toast(`Screened ${r.count}: ${r.shortlisted} shortlisted ★, ${r.flagged} flagged ⚑`);
-  }catch(e){ toast('Error: '+e.message,true); go.disabled=false; }
+    toast(`Screened ${r.count}: ${r.shortlisted} shortlisted ★, ${r.flagged} flagged ⚑`+
+      (r.existing?`, ${r.existing} already tracked`:``)+(r.failed?`, ${r.failed} failed`:``),r.failed>0);
+  }catch(e){ toast('Error: '+e.message,true); go.disabled=false; prog.className='progress'; prog.textContent=''; }
 }
-function draftShortlisted(url){
-  document.getElementById('url').value=url;
-  startApply();
+async function draftShortlisted(id, btn){
+  btn.disabled=true; btn.textContent='Drafting…';
+  document.getElementById('draft-shortlist-progress').className='progress show';
+  document.getElementById('draft-shortlist-stages').innerHTML=stagesHtml(APPLY_STAGES,'queued');
+  toast('Drafting started — updating this shortlist entry');
+  try{ const {run_id}=await jpost('/api/entries/'+id+'/draft'); pollDraftShortlisted(run_id,id); }
+  catch(e){ toast('Failed: '+e.message,true); selectEntry(id); }
+}
+async function pollDraftShortlisted(run_id, id){
+  try{
+    const run=await jget('/api/runs/'+run_id);
+    const st=document.getElementById('draft-shortlist-stages');
+    if(st) st.innerHTML=stagesHtml(APPLY_STAGES,run.stage);
+    if(run.status==='running'){ setTimeout(()=>pollDraftShortlisted(run_id,id),1200); return; }
+    if(run.status==='error'){ toast('Error: '+run.error,true); selectEntry(id); return; }
+    await loadEntries(); selectEntry(id);
+    toast(run.result.status==='pending_review'?(run.result.review_pass?'Draft cleared automated review — same entry updated'
+      :'Draft updated, but automated review still needs attention')
+      :'Entry flagged after re-check — no draft created');
+  }catch(e){ toast('Error: '+e.message,true); selectEntry(id); }
 }
 
 // ---- refresh stale drafts (profile changed) ----
 async function refreshEntry(id){
+  const btn=document.querySelector('[data-refresh-entry]'); if(btn){btn.disabled=true;btn.textContent='Refreshing…';}
   document.getElementById('refresh-progress').className='progress show';
   document.getElementById('refresh-stages').innerHTML=stagesHtml(REFRESH_STAGES,'queued');
   try{ const {run_id}=await jpost('/api/entries/'+id+'/refresh'); pollRefresh(run_id, id); }
-  catch(e){ toast('Failed: '+e.message,true); }
+  catch(e){ toast('Failed: '+e.message,true); selectEntry(id); }
 }
 async function pollRefresh(run_id, id){
   try{
     const run=await jget('/api/runs/'+run_id);
     const st=document.getElementById('refresh-stages'); if(st) st.innerHTML=stagesHtml(REFRESH_STAGES, run.stage);
     if(run.status==='running'){ setTimeout(()=>pollRefresh(run_id,id),1200); return; }
-    if(run.status==='error'){ toast('Error: '+run.error,true); return; }
+    if(run.status==='error'){ toast('Error: '+run.error,true); selectEntry(id); return; }
     const r=run.result;
-    toast(r.below_threshold?'Refreshed — ⚠ now below the fit threshold':'Refreshed — review the new draft');
+    toast(r.below_threshold?'Refreshed — ⚠ now below the fit threshold'
+      :r.review_pass?'Refreshed — automated review passed; inspect the new draft'
+      :'Refreshed — automated review still needs attention');
     selectEntry(id);
-  }catch(e){ toast('Error: '+e.message,true); }
+  }catch(e){ toast('Error: '+e.message,true); selectEntry(id); }
 }
 async function refreshAll(n){
   // This confirmation is the human BATCH approval; refreshed drafts always
   // come back as Pending review — bulk never promotes to ready-to-submit.
   if(!confirm(`Refresh ${n} stale draft(s) against your current profile?\n\nOld drafts are `+
-      `archived as versions. Results return to Pending review (~2 LLM calls each).`)) return;
+      `archived as versions. Results return to Pending review (2–4 LLM calls each, depending on repair).`)) return;
   toast('Refreshing stale drafts…');
   try{ const {run_id}=await jpost('/api/refresh-all'); pollRefreshAll(run_id); }
   catch(e){ toast('Failed: '+e.message,true); }
@@ -516,15 +663,14 @@ async function pollRefreshAll(run_id){
 }
 
 // ---- dashboard: every application in one table ----
-const OUTCOME_OPTS = ['submitted','interviewing','offer','declined','ghosted'];
-const SETTABLE = ['ready_to_submit','rejected',...OUTCOME_OPTS];
 let dashFilter='all', dashSort={key:'updated_at',dir:-1};
 
 async function showDashboard(){
+  if(!canLeaveProfile()) return;
   selected=null;
-  const data=await jget('/api/entries');
-  window._dashEntries=(data.entries||[]);
-  renderDashboard();
+  currentView='dashboard'; profileDirty=false;
+  try{ const data=await jget('/api/entries'); window._dashEntries=(data.entries||[]); renderDashboard(); }
+  catch(e){ toast('Could not load dashboard: '+e.message,true); }
 }
 function setFilter(f){ dashFilter=f; renderDashboard(); }
 function setSort(k){ if(dashSort.key===k) dashSort.dir*=-1; else dashSort={key:k,dir:1}; renderDashboard(); }
@@ -532,7 +678,7 @@ function setSort(k){ if(dashSort.key===k) dashSort.dir*=-1; else dashSort={key:k
 function renderDashboard(){
   const all=window._dashEntries||[];
   const counts={}; all.forEach(e=>counts[e.status]=(counts[e.status]||0)+1);
-  const staleN=all.filter(e=>e.needs_update&&e.has_documents).length;
+  const staleN=all.filter(e=>e.needs_update&&e.has_documents&&['pending_review','ready_to_submit'].includes(e.status)).length;
   let rows=dashFilter==='all'?all.slice():all.filter(e=>e.status===dashFilter);
   const k=dashSort.key;
   rows.sort((a,b)=>{ let x=a[k],y=b[k]; if(k==='score'){x=x??-1;y=y??-1;}
@@ -549,19 +695,22 @@ function renderDashboard(){
     const co=e.company&&e.company!=='Unknown'?e.company:'';
     const upd=(e.updated_at||'').slice(0,10);
     const docs=e.has_documents
-      ? `<a class="doclink" href="/api/entries/${e.entry_id}/print/resume" target="_blank">CV</a>`+
-        `<a class="doclink" href="/api/entries/${e.entry_id}/print/cover_letter" target="_blank">Cover</a>`
+      ? `<a class="doclink" href="/api/entries/${encodeURIComponent(e.entry_id)}/print/resume" target="_blank" rel="noopener noreferrer">CV</a>`+
+        `<a class="doclink" href="/api/entries/${encodeURIComponent(e.entry_id)}/print/cover_letter" target="_blank" rel="noopener noreferrer">Cover</a>`
       : '<span class="co">—</span>';
-    const opts=SETTABLE.map(s=>`<option value="${s}" ${e.status===s?'selected':''}>${label(s)}</option>`).join('');
-    // draft-stage statuses that aren't user-settable still need to show as the current value
-    const cur=SETTABLE.includes(e.status)?'':`<option value="${e.status}" selected>${label(e.status)}</option>`;
+    const allowed=e.allowed_statuses||[];
+    const statusControl=allowed.length
+      ? `<select onchange="dashSetStatus(${jsarg(e.entry_id)},this.value,this)">
+          <option value="${escapeHtml(e.status)}" selected disabled>${escapeHtml(label(e.status))}</option>
+          ${allowed.map(s=>`<option value="${escapeHtml(s)}">${escapeHtml(label(s))}</option>`).join('')}</select>`
+      : `<span class="badge b-${escapeHtml(e.status)}">${escapeHtml(label(e.status))}</span>`;
     return `<tr>
-      <td><div class="role" onclick="selectEntry('${e.entry_id}')">${escapeHtml(pos)}
+      <td><div class="role" onclick="selectEntry(${jsarg(e.entry_id)})">${escapeHtml(pos)}
         ${e.needs_update&&e.has_documents?'<span class="badge b-stale">⟳</span>':''}</div>
-        <div class="co">${escapeHtml(co||'—')} · ${e.entry_id}</div></td>
-      <td><a class="joblink" href="${escapeHtml(e.job_url)}" target="_blank" title="${escapeHtml(e.job_url)}">↗ posting</a></td>
+        <div class="co">${escapeHtml(co||'—')} · ${escapeHtml(e.entry_id)}</div></td>
+      <td>${safeUrl(e.job_url)==='#'?'<span class="co">invalid URL</span>':`<a class="joblink" href="${escapeHtml(safeUrl(e.job_url))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(e.job_url)}">↗ posting</a>`}</td>
       <td>${docs}</td>
-      <td><select onchange="dashSetStatus('${e.entry_id}',this.value)">${cur}${opts}</select></td>
+      <td>${statusControl}</td>
       <td>${sc}</td>
       <td class="co">${upd}</td></tr>`;
   }).join('') : `<tr><td colspan="6" class="dash-empty">No applications in this view.</td></tr>`;
@@ -570,7 +719,7 @@ function renderDashboard(){
     <div class="dash-head"><div class="title">📊 Application tracker</div>
       <div class="dash-filters">${filters}</div>
       <button id="email-btn" onclick="checkEmail()">✉ Check email</button>
-      <button class="ghost" onclick="document.getElementById('detail').innerHTML=emptyDetail()">← Back</button></div>
+      <button class="ghost" onclick="goHome()">← Back</button></div>
     <div id="sugg-panel" class="sugg-panel">${renderSuggestions()}</div>
     <div class="dash-stats">
       ${stat(all.length,'Total')}
@@ -590,10 +739,13 @@ function renderDashboard(){
       <tbody>${body}</tbody>
     </table></div>`;
 }
-async function dashSetStatus(id, status){
-  try{ await jpost('/api/entries/'+id+'/status',{status});
+async function dashSetStatus(id, status, control){
+  if(['offer','declined','ghosted'].includes(status)&&!confirm(`Mark this application ${label(status)}? This is a terminal outcome.`)){
+    if(control) control.selectedIndex=0; return; }
+  if(control) control.disabled=true;
+  try{ const updated=await jpost('/api/entries/'+id+'/status',{status});
     toast('Status → '+label(status));
-    const e=(window._dashEntries||[]).find(x=>x.entry_id===id); if(e) e.status=status;
+    const e=(window._dashEntries||[]).find(x=>x.entry_id===id); if(e) Object.assign(e,updated);
     renderDashboard();
   }catch(err){ toast('Failed: '+err.message,true); showDashboard(); }
 }
@@ -607,15 +759,23 @@ function renderSuggestions(){
     parts.push(`<div class="applied-note">✓ Auto-updated ${emailSync.applied.length} application(s) from verified email — see each row's status.</div>`);
   (emailSync.suggestions||[]).forEach(s=>{
     const warn=!s.auth_ok;
+    const primary=s.can_confirm
+      ? `<button class="green" onclick="confirmSugg(${jsarg(s.entry_id)},${jsarg(s.target_status)},${jsarg(s.message_id)})">Confirm</button>`
+      : `<button onclick="selectEntry(${jsarg(s.entry_id)})">Review application</button>`;
     parts.push(`<div class="sugg ${warn?'warn':''}">
       <div class="txt"><b>${escapeHtml(s.company||'?')}</b> — suggests
         <b>${label(s.target_status)}</b>
         <span class="muted">· from ${escapeHtml(s.from_domain||'')} · ${escapeHtml(s.subject||'')}</span>
-        <div class="muted">${warn?'⚠ unverified sender (failed DKIM/DMARC) — confirm only if you trust it. ':''}${escapeHtml(s.why_not_auto||'')}</div></div>
+        <div class="muted">${warn?'⚠ unverified sender (failed DKIM/DMARC). ':''}${escapeHtml(s.why_not_auto||'')}${!s.can_confirm?' Move through the required earlier stages first.':''}</div></div>
       <div class="acts">
-        <button class="green" onclick="confirmSugg('${s.entry_id}','${s.target_status}','${s.message_id}')">Confirm</button>
-        <button class="ghost" onclick="dismissSugg('${s.message_id}')">Dismiss</button></div></div>`);
+        ${primary}
+        <button class="ghost" onclick="dismissSugg(${jsarg(s.message_id)})">Dismiss</button></div></div>`);
   });
+  (emailSync.unmatched||[]).forEach(s=>parts.push(`<div class="sugg warn">
+    <div class="txt"><b>Unmatched employer email</b>
+      <span class="muted"> · from ${escapeHtml(s.from_domain||s.from||'unknown')} · ${escapeHtml(s.subject||'')}</span>
+      <div class="muted">${escapeHtml(s.reason||'No application matched this sender')}. Link matching needs a unique employer/application.</div></div>
+    <div class="acts"><button class="ghost" onclick="dismissSugg(${jsarg(s.message_id)})">Dismiss</button></div></div>`));
   return parts.join('');
 }
 function refreshSuggPanel(){ const el=document.getElementById('sugg-panel'); if(el) el.innerHTML=renderSuggestions(); }
@@ -636,29 +796,32 @@ async function pollEmail(run_id){
   toast(`Email: ${c.applied} auto-updated, ${c.suggestions} to confirm, ${c.unmatched} unmatched`);
 }
 async function confirmSugg(entryId, status, messageId){
-  try{ await jpost('/api/entries/'+entryId+'/status',{status});
+  try{ const updated=await jpost('/api/entries/'+entryId+'/status',{status});
     await jpost('/api/email/dismiss/'+messageId);           // mark read so it won't resurface
     if(emailSync) emailSync.suggestions=emailSync.suggestions.filter(s=>s.message_id!==messageId);
-    const e=(window._dashEntries||[]).find(x=>x.entry_id===entryId); if(e) e.status=status;
+    const e=(window._dashEntries||[]).find(x=>x.entry_id===entryId); if(e) Object.assign(e,updated);
     toast('Confirmed → '+label(status)); renderDashboard();
   }catch(e){ toast('Failed: '+e.message,true); }
 }
 async function dismissSugg(messageId){
   try{ await jpost('/api/email/dismiss/'+messageId);
     if(emailSync) emailSync.suggestions=emailSync.suggestions.filter(s=>s.message_id!==messageId);
+    if(emailSync) emailSync.unmatched=(emailSync.unmatched||[]).filter(s=>s.message_id!==messageId);
     refreshSuggPanel(); toast('Dismissed');
   }catch(e){ toast('Failed: '+e.message,true); }
 }
 
 // ---- profile editor (structured KB — saved via the profile agent, a gated write) ----
-let profileDoc=null, profileKb=0;
+let profileDoc=null, profileKb=0, profileMeta={};
 const lines=t=>(t||'').split('\n').map(s=>s.trim()).filter(Boolean);
 const esc=s=>escapeHtml(s==null?'':String(s));
 
 async function showProfile(){
+  if(!canLeaveProfile()) return;
   selected=null; await loadEntries();
   try{ const data=await jget('/api/profile');
-    profileDoc=data.profile; profileKb=data.kb_chunks||0; renderProfileForm(data.meta||{});
+    currentView='profile'; profileDirty=false;
+    profileDoc=data.profile; profileKb=data.kb_chunks||0; profileMeta=data.meta||{}; renderProfileForm(profileMeta);
   }catch(e){ toast('Could not load profile: '+e.message,true); }
 }
 
@@ -709,7 +872,7 @@ function renderProfileForm(meta){
     <div class="detail-head"><div><div class="title">👤 My profile</div>
       <div class="co">The single source of truth for every CV — saving re-embeds the knowledge base
       (${profileKb} chunks${meta.total_years_experience!=null?` · ${meta.total_years_experience}y experience`:''}${meta.highest_degree?` · ${meta.highest_degree}`:''}).</div></div>
-      <button class="ghost" onclick="document.getElementById('detail').innerHTML=emptyDetail()">← Back</button></div>
+      <button class="ghost" onclick="goHome()">← Back</button></div>
 
     <h2>Personal <span class="pf-hint">name + email are required</span></h2>
     <div class="pf-grid">
@@ -733,7 +896,7 @@ function renderProfileForm(meta){
 
     <div class="pf-save">
       <button class="green" id="pf-save-btn" onclick="saveProfile()">💾 Save profile</button>
-      <span class="pf-hint">Saving replaces the whole profile and re-embeds it locally (Ollama) — nothing leaves your machine.</span>
+      <span class="pf-hint">Saving and embedding happen locally. When drafting, selected profile evidence is sent to your configured LLM.</span>
     </div>
   </div>`;
 }
@@ -758,9 +921,9 @@ function collectProfile(){
   return doc;
 }
 function addEntry(sec){ profileDoc=collectProfile();
-  profileDoc[sec].push(JSON.parse(JSON.stringify(ENTRY_TPL[sec]))); renderProfileForm({}); }
+  profileDoc[sec].push(JSON.parse(JSON.stringify(ENTRY_TPL[sec]))); profileDirty=true; renderProfileForm(profileMeta); }
 function rmEntry(sec,i){ if(!confirm('Remove this entry?')) return;
-  profileDoc=collectProfile(); profileDoc[sec].splice(i,1); renderProfileForm({}); }
+  profileDoc=collectProfile(); profileDoc[sec].splice(i,1); profileDirty=true; renderProfileForm(profileMeta); }
 
 async function saveProfile(){
   profileDoc=collectProfile();
@@ -769,15 +932,15 @@ async function saveProfile(){
   const btn=document.getElementById('pf-save-btn');
   btn.disabled=true; btn.textContent='Re-embedding…';
   try{
-    const r=await fetch('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},
+    const res=await requestJson('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({profile:profileDoc})});
-    if(!r.ok) throw new Error((await r.json()).detail||r.status);
-    const res=await r.json();
     profileKb=res.chunks||profileKb;
+    profileMeta=res.meta||profileMeta; profileDirty=false;
     const nStale=(res.stale_flagged||[]).length;
     toast(`Profile saved — ${res.chunks} chunks re-embedded`+
-      (nStale?` · ${nStale} existing draft${nStale>1?'s':''} flagged stale`:''));
-    renderProfileForm(res.meta||{});
+      (nStale?` · ${nStale} existing draft${nStale>1?'s':''} flagged stale`:'')+
+      ((res.warnings||[]).length?` · Note: ${res.warnings[0]}`:''));
+    renderProfileForm(profileMeta);
     loadEntries();  // surface the new stale badges immediately
   }catch(e){ toast('Save failed: '+e.message,true); }
   finally{ const b=document.getElementById('pf-save-btn'); if(b){ b.disabled=false; b.textContent='💾 Save profile'; } }
@@ -785,13 +948,18 @@ async function saveProfile(){
 
 // ---- utils ----
 function label(s){ return ({pending_review:'Pending review',ready_to_submit:'Ready to submit',
-  flagged:'Flagged',rejected:'Rejected',submitted:'Submitted',shortlisted:'Shortlisted',
+  recorded:'Recorded',flagged:'Flagged',rejected:'Not approved',submitted:'Submitted',shortlisted:'Shortlisted',
   interviewing:'Interviewing',offer:'Offer',declined:'Declined',ghosted:'Ghosted'})[s]||s; }
 function escapeHtml(s){ return (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+// Safe inside a double-quoted inline-handler attribute: JSON supplies JS string
+// escaping; HTML-sensitive characters cannot become markup/entities first.
+function jsarg(s){ return JSON.stringify(String(s??''))
+  .replace(/&/g,'\\u0026').replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/"/g,'&quot;'); }
 
+document.addEventListener('input',e=>{ if(e.target.closest&&e.target.closest('#pf')) profileDirty=true; });
 document.getElementById('url').addEventListener('keydown',e=>{ if(e.key==='Enter') startApply(); });
 document.getElementById('detail').innerHTML=emptyDetail();
-loadEntries();
+bootstrap();
 </script>
 </body>
 </html>

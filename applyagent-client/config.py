@@ -8,6 +8,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -37,6 +38,11 @@ class Config:
     # How many jobs a bulk workflow (refresh-all, screening) runs at once. Kept
     # low by default: each refresh costs LLM calls and free tiers rate-limit.
     bulk_concurrency: int = 2
+    # Bounded generator↔reviewer self-improvement. Two passes means at most one
+    # automatic repair, preventing an open-ended and expensive agent loop.
+    max_review_passes: int = 2
+    review_quality_threshold: float = 85.0
+    review_confidence_threshold: float = 0.70
 
 
 def _load_registry(root: Path) -> dict:
@@ -61,6 +67,17 @@ def load_config() -> Config:
             "LLM_BASE_URL and LLM_MODEL must be set. Run `cp .env.example .env` "
             "and fill them in (see .env.example)."
         )
+    host = (urlsplit(base_url).hostname or "").lower()
+    local_llm = host in {"localhost", "127.0.0.1", "::1"}
+    remote_ack = os.environ.get("REMOTE_LLM_PII_ACK", "0").strip().lower() in (
+        "1", "true", "yes")
+    if not local_llm and not remote_ack:
+        raise RuntimeError(
+            "LLM_BASE_URL is remote. Drafting sends candidate profile evidence and "
+            "job text, and email sync sends matched email content, to that provider. "
+            "Set REMOTE_LLM_PII_ACK=1 only after the user "
+            "has explicitly accepted that disclosure, or use a local LLM endpoint."
+        )
 
     try:
         threshold = float(os.environ.get("FIT_THRESHOLD", "0.7"))
@@ -71,6 +88,20 @@ def load_config() -> Config:
         bulk_concurrency = max(1, int(os.environ.get("BULK_CONCURRENCY", "2")))
     except ValueError as e:
         raise RuntimeError(f"BULK_CONCURRENCY must be an integer: {e}") from e
+
+    try:
+        max_review_passes = int(os.environ.get("MAX_REVIEW_PASSES", "2"))
+        review_quality_threshold = float(os.environ.get("REVIEW_QUALITY_THRESHOLD", "85"))
+        review_confidence_threshold = float(
+            os.environ.get("REVIEW_CONFIDENCE_THRESHOLD", "0.70"))
+    except ValueError as e:
+        raise RuntimeError(f"review-loop settings must be numeric: {e}") from e
+    if not 1 <= max_review_passes <= 3:
+        raise RuntimeError("MAX_REVIEW_PASSES must be between 1 and 3")
+    if not 0 <= review_quality_threshold <= 100:
+        raise RuntimeError("REVIEW_QUALITY_THRESHOLD must be between 0 and 100")
+    if not 0 <= review_confidence_threshold <= 1:
+        raise RuntimeError("REVIEW_CONFIDENCE_THRESHOLD must be between 0 and 1")
 
     log_file = Path(os.environ.get("LOG_FILE", "applyagent.log"))
     if not log_file.is_absolute():
@@ -86,4 +117,7 @@ def load_config() -> Config:
         auto_approve=os.environ.get("AUTO_APPROVE", "0").strip().lower() in ("1", "true", "yes"),
         log_file=log_file,
         bulk_concurrency=bulk_concurrency,
+        max_review_passes=max_review_passes,
+        review_quality_threshold=review_quality_threshold,
+        review_confidence_threshold=review_confidence_threshold,
     )

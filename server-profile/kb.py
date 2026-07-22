@@ -95,8 +95,10 @@ def load_profile() -> dict:
     try:
         with open(PROFILE_PATH, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, json.JSONDecodeError):
+    except FileNotFoundError:
         return empty_profile()
+    except json.JSONDecodeError as e:
+        raise RuntimeError(f"profile document is corrupt; refusing to overwrite {PROFILE_PATH}") from e
 
 
 def save_profile(profile: dict) -> None:
@@ -225,22 +227,36 @@ _PRESENT_RE = re.compile(r"\b(present|current|now|ongoing)\b", re.IGNORECASE)
 
 
 def _years_span(experience: list[dict]) -> float | None:
-    """Span from the earliest experience start year to the latest end (or now)."""
-    starts, ends = [], []
+    """Total years covered by employment intervals, without double-counting.
+
+    The old earliest-start/latest-end span counted career gaps as experience
+    (2000–2002 plus 2020–2022 became 22 years). Year precision is sufficient for
+    the current profile schema; overlapping roles are merged.
+    """
+    intervals: list[tuple[int, int]] = []
     this_year = dt.date.today().year
     for e in experience:
         sm = _YEAR_RE.search(str(e.get("start", "")))
         end_txt = str(e.get("end", ""))
         em = _YEAR_RE.search(end_txt)
-        if sm:
-            starts.append(int(sm.group(0)))
-        if _PRESENT_RE.search(end_txt):
-            ends.append(this_year)
-        elif em:
-            ends.append(int(em.group(0)))
-    if not starts:
+        if not sm:
+            continue
+        start = int(sm.group(0))
+        end = this_year if (_PRESENT_RE.search(end_txt) or not end_txt.strip()) \
+            else int(em.group(0)) if em else start
+        intervals.append((start, max(start, end)))
+    if not intervals:
         return None
-    return float(max(0, (max(ends) if ends else this_year) - min(starts)))
+    total = 0
+    cur_start, cur_end = sorted(intervals)[0]
+    for start, end in sorted(intervals)[1:]:
+        if start <= cur_end:
+            cur_end = max(cur_end, end)
+        else:
+            total += cur_end - cur_start
+            cur_start, cur_end = start, end
+    total += cur_end - cur_start
+    return float(max(0, total))
 
 
 def derive_meta(profile: dict) -> dict:

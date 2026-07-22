@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 from contextlib import AsyncExitStack
 from pathlib import Path
@@ -53,7 +54,17 @@ class MCPManager:
                 command = sys.executable
             args = [str((self.base_dir / a).resolve()) if a.endswith(".py") else a
                     for a in entry.get("args", [])]
-            params = StdioServerParameters(command=command, args=args, cwd=str(self.base_dir))
+            configured_env = entry.get("env")
+            if configured_env is not None and not isinstance(configured_env, dict):
+                raise ValueError(f"server '{name}': stdio env must be an object")
+            # The SDK's default environment is intentionally minimal and omits
+            # app-specific variables such as TRACKER_DB. A registry entry may
+            # add/override explicit variables without losing PATH or the parent
+            # process environment. This is especially useful for isolated tests.
+            env = ({**os.environ, **{str(k): str(v) for k, v in configured_env.items()}}
+                   if configured_env is not None else None)
+            params = StdioServerParameters(
+                command=command, args=args, cwd=str(self.base_dir), env=env)
             read, write = await self._stack.enter_async_context(stdio_client(params))
         else:
             raise ValueError(f"server '{name}': unknown transport {transport!r}")

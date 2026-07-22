@@ -40,7 +40,7 @@ class Agent:
         decision = self.approvals.check(raw, namespaced, args, summary)
         self.logger.log_call(self.name, namespaced, args, decision.allowed, decision.reason)
         if not decision.allowed:
-            return {"error": f"write '{namespaced}' declined by human", "denied": True}
+            return {"error": f"operation '{namespaced}' denied: {decision.reason}", "denied": True}
 
         # 3) route through the manager and unwrap the result.
         result = await self.manager.call_tool(namespaced, args)
@@ -77,7 +77,10 @@ class Agent:
         )
 
 
-# Role → (instruction file, allow-list of tool globs). Least privilege per agent.
+# Executor/Reviewer role → (instruction file, allow-list of tool globs).
+# The deterministic Orchestrator is the Planner/Main Agent and intentionally has
+# no MCP tools. These specialists are the Executors, except `reviewer`, which is
+# the independent Reviewer Agent. Least privilege is enforced per call here.
 # Shared wiring: both the CLI (app.cli) and the web GUI (web.server) build their
 # agents from here, so the two front-ends stay identical and neither depends on
 # the other.
@@ -109,7 +112,7 @@ def _load_instruction(root: Path, filename: str) -> str:
 
 
 def build_agents(cfg, manager, llm, approvals, logger) -> dict:
-    """Construct the four least-privilege agents from AGENT_SPECS."""
+    """Construct the five least-privilege agents from AGENT_SPECS."""
     agents = {}
     for name, (fname, allow) in AGENT_SPECS.items():
         agents[name] = Agent(

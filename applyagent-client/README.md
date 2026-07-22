@@ -1,7 +1,7 @@
 # ApplyAgent — Custom MCP Client (core)
 
 A minimal, config-driven **MCP client** for a job-application assistant. It
-connects to three MCP servers, runs a **multi-agent** workflow over their
+connects to four MCP servers, runs a **multi-agent** workflow over their
 tools, and enforces an **approval gate + audit logging**.
 
 > Host app → **MCP client** → MCP servers. The agent never calls a server
@@ -14,9 +14,17 @@ You enter your profile once (structured form in the web GUI — personal info,
 interests, skills, experience, education, projects), and it becomes the local
 knowledge base every document is grounded in. `/apply <url>` then fetches a
 posting, scores fit against that profile, and — only for good-fit jobs and only
-after a **human approval** — drafts + reviews an application and records it as
-*ready to submit*. Nothing is ever auto-submitted. Poor-fit or unreachable jobs
-are **recorded as flagged**, never dropped.
+after a **human approval** — drafts and reviews an application. A weak first
+review automatically feeds structured feedback back to the builder for one
+grounded repair, then reviews the result again. Only a reviewer PASS with a
+quality score of at least 85 and confidence of at least 70% can be recorded as
+*ready to submit*; otherwise the draft remains visibly blocked in *Pending
+review*. Nothing is ever auto-submitted. Poor-fit or unreachable jobs are
+**recorded as flagged**, never dropped.
+
+The same canonical posting URL maps to one tracker record. Retrying `/apply`,
+submitting cosmetic URL variants, or including the same job twice in a screen
+batch reopens/reports the existing entry rather than redrafting or duplicating it.
 
 Two **bulk workflows** build on that core:
 
@@ -24,7 +32,9 @@ Two **bulk workflows** build on that core:
   drafting anything*. Every posting runs in its **own spawned sub-agent** with
   its own isolated inference, so unrelated postings can never interfere with
   each other's judgment. Results are recorded as **shortlisted** or **flagged**;
-  drafting stays a per-job human decision on the shortlist.
+  drafting stays a per-job human decision on the shortlist. In the web UI,
+  drafting promotes that same shortlist record to **pending review** instead of
+  creating a duplicate application.
 - **Stale-draft refresh** (`/stale`, `/refresh <id>`, `/refresh all`): when you
   edit your profile, existing drafts were built from old facts — so they are
   **flagged as stale** (never auto-regenerated, which would churn drafts and
@@ -33,13 +43,13 @@ Two **bulk workflows** build on that core:
   the previous draft as a **version** (with the profile version it was built
   from) and re-scores + re-gathers evidence against the current profile.
 
-## The three servers
+## The four servers
 
 | Server | Transport | Owns |
 |---|---|---|
 | `profile` (`../server-profile/`) | HTTP `:8001` (run separately) | structured profile (read/**write**), Chroma KB + local Ollama embeddings, ATS scoring, `cv://guidelines`, draft/review prompts. No general network access — PII stays local. |
 | `jobs` (`../server-jobs/`) | stdio (client-launched) | `fetch_job_posting` — the only server allowed online; output is untrusted. |
-| `tracker` (`servers/tracker_stub.py`) | stdio (client-launched) | application state: entries, statuses (draft-stage + employer-outcome), **status history**, **draft version history**, and the **stale (`needs_update`) flag** (stub — the real Server 2 swaps in with zero client changes). |
+| `tracker` (`servers/tracker_stub.py`) | stdio (client-launched) | application state: entries, server-enforced status transitions (draft-stage + employer-outcome), **status history**, **draft version history**, and the **stale (`needs_update`) flag** (stub — the real Server 2 swaps in with zero client changes). |
 | `email` (`servers/email_stub.py`) | stdio (client-launched) | read-only inbox: message envelopes with **SPF/DKIM/DMARC** verdicts + untrusted bodies, for status auto-update (stub — real Gmail/IMAP swaps in with zero client changes). |
 
 ## Workflow
@@ -59,7 +69,9 @@ Two **bulk workflows** build on that core:
   ▼  profile agent ── profile_get_profile() ─► VERBATIM contact block (exact name/email/links)
   ▼  fit agent     ── profile_query_profile(...) ─► grounding evidence  (no fabrication)
   ▼  builder       ── draft_application PROMPT + evidence ─► draft   (prompt = instructions for OUR LLM)
-  ▼  reviewer      ── review_application PROMPT ─► PASS/FAIL + notes  [audits for fabrication]
+  ▼  reviewer      ── review_application PROMPT ─► verdict + quality + confidence
+  │      └─ weak/uncertain ─► builder repairs from feedback ─► reviewer pass 2
+  │      └─ still below gate ─► tracker: pending_review (Approve blocked)
   ▼  APPROVAL      ── show summary, require human y/N               [human-in-the-loop]
   ▼  tracker       ── create_entry(ready_to_submit, score, documents)
   │
@@ -77,7 +89,7 @@ Two **bulk workflows** build on that core:
   ├─► spawn fit-screen-2 ── fetch → identify → score ─► tracker: shortlisted│flagged   (≤ BULK_CONCURRENCY
   └─► spawn fit-screen-3 ── fetch → identify → score ─► tracker: shortlisted│flagged    at a time)
   │
-  ▼  summary: N shortlisted ★ / M flagged ⚑ — draft the keepers with /apply
+  ▼  summary: N shortlisted ★ / M flagged ⚑ — draft keepers individually
 ```
 
 Isolation is the point: each posting is judged in a **fresh sub-agent context**
@@ -109,11 +121,15 @@ stored `job_text` is reused, so nothing is re-fetched.
   returns an **instruction string** for the client's LLM to run — the server
   never calls an LLM. So `draft_application` / `review_application` are fetched
   then run through our own model. See `app/orchestrator.py`.
-- **Multi-agent least privilege.** Four agents — `fit` (fetch/score/evidence),
-  `reviewer` (fabrication audit), `profile` (read/edit the profile document),
-  `tracker` (records) — each with a narrow tool allow-list it *cannot* exceed.
-  The deterministic orchestrator (`main`) routes and owns the gate; drafting
-  is a plain LLM call with no tools. See `app/agents.py`.
+- **Planner → Executor → Reviewer coordination.** The deterministic
+  `Orchestrator` is the **Planner/Main Agent**: it decomposes and sequences the
+  request, owns gates, and deliberately has no MCP tools. Five specialists are
+  built from `AGENT_SPECS`: four **Executors** — `fit`
+  (fetch/score/evidence), `profile` (read/edit the profile document), `tracker`
+  (records), and `email` (inbox access) — plus the independent `reviewer`
+  (fabrication audit). Each has a narrow tool allow-list it *cannot* exceed.
+  Draft generation is a no-tools LLM step driven by an MCP prompt. See
+  `app/orchestrator.py`, `app/agents.py`, and `instructions/main_agent.md`.
 - **Sub-agents for bulk isolation.** `Agent.spawn` creates a fresh agent with
   the same role + allow-list but no shared state; `/screen` gives every posting
   its own, so one posting's content can never bleed into another's scoring
@@ -141,7 +157,16 @@ cp .env.example .env                  # then edit LLM_BASE_URL / LLM_API_KEY / L
 ```
 
 Point `.env` at any **OpenAI-compatible** endpoint (Ollama, LM Studio, vLLM,
-OpenAI, …). `FIT_THRESHOLD` (default `0.7`) sets the gate.
+OpenAI, …). `FIT_THRESHOLD` (default `0.7`) sets the fit gate. The bounded
+self-improvement loop defaults to two reviewer passes (`MAX_REVIEW_PASSES=2`),
+with `REVIEW_QUALITY_THRESHOLD=85` and `REVIEW_CONFIDENCE_THRESHOLD=0.70`.
+The maximum can be configured from one to three passes; two means at most one
+automatic rewrite, keeping latency and token use predictable.
+
+Hosted LLMs receive candidate profile evidence and job text during drafting,
+and matched email content during email classification.
+For a non-local `LLM_BASE_URL`, startup therefore requires an explicit
+`REMOTE_LLM_PII_ACK=1`; local Ollama/LM Studio endpoints need no acknowledgement.
 
 ### Start the profile server (separately — the client connects, it does not launch it)
 
@@ -185,7 +210,10 @@ live pipeline stages → the finished draft parks as **Pending review**. The que
 lists jobs by **position · company · status** (not the raw URL), and each has a
 🗑 **delete**. The builder fetches the real `cv://guidelines` resource and follows
 it, then the output is split into a **separate résumé and cover letter** — you
-review each on its own, expand the reviewer's fabrication audit, and click:
+review each on its own and expand each automated review pass. The final audit
+shows its quality score and confidence. When it does not clear the configured
+gate, **Approve is unavailable** and the UI directs you to request changes or
+reject the draft. Otherwise, click:
 
 - **Approve** → **Ready to submit**. Two **PDF** buttons — **CV (PDF)** and
   **Cover letter (PDF)** — each a distinct document whose print layout honours the
@@ -197,15 +225,20 @@ review each on its own, expand the reviewer's fabrication audit, and click:
   application**, grounded in the same evidence, and parks the new draft for review
   again. It reuses the stored job text + evidence, so it **skips fetch/score** and
   is much quicker than a fresh apply;
-- **Reject** → discards the draft.
+- **Reject** → marks the draft **Not approved** but retains its documents and
+  history; **Reopen for review** restores it without creating another entry.
 
-Poor-fit / unreachable jobs show up **Flagged**, never dropped.
+Poor-fit / unreachable jobs show up **Flagged**, never dropped. A named **Move
+to shortlist** action lets the user deliberately override the fit recommendation
+without granting arbitrary dashboard status changes.
 
 **🔍 Bulk screen** (left panel): paste one URL per line — after an explicit
 confirmation (the batch approval), each posting is scored in its own sub-agent
 and lands as **Shortlisted ★** or **Flagged ⚑** with live progress. A
 shortlisted entry's detail view has a **Draft application** button that runs
-the normal apply pipeline on it.
+the normal apply pipeline and updates that same tracker entry in place. The
+button disables immediately, shows a “Drafting…” progress trail, and prevents a
+second concurrent draft of the same shortlist record.
 
 **⟳ Stale drafts**: saving your profile flags every existing draft as stale
 (the save toast tells you how many). Stale entries get a dashed **⟳ stale**
@@ -218,16 +251,19 @@ version archived.
 
 **📊 Dashboard** (header button) is the one-place tracker: every application as a
 row — role/company, **job link**, **CV/Cover PDF** links, an **inline status
-dropdown** (draft-stage *and* employer-outcome statuses: submitted → interviewing
-→ offer / declined / ghosted), fit %, and last-updated — with summary tiles,
-status filters, and sortable columns. Every status change is written to the
-entry's `status_history` with its source, so it's auditable.
+control that shows only the **next valid transitions** (for example submitted →
+interviewing / offer / declined / ghosted), fit %, and last-updated — with
+summary tiles, status filters, and sortable columns. Draft approval/rejection
+still happens from the detail view, where the documents are visible. The tracker
+enforces the transition graph server-side and writes every accepted change to
+`status_history`, so a crafted API call cannot skip lifecycle stages. After a
+change, the row immediately refreshes to show only the newly valid next steps.
 
 **✉ Check email** syncs application statuses from employer replies. A new
 `email` MCP server exposes a read-only inbox; for each unread message the client:
 
-1. **matches** it to an application (by the entry's `contact_domain`, else the
-   company name in the sender domain);
+1. **matches** it to an application (by the entry's `contact_domain`, automatically derived
+   from new apply/screen posting URLs, else the company name in the sender domain);
 2. **classifies** it with a **no-tools LLM call** → `interview | rejection |
    offer | other`;
 3. **auto-applies** the resulting status **only when** the sender is
@@ -247,10 +283,10 @@ legit?" and "is it safe to process?" are different problems:
   it's shown; deterministic code — never the model — performs the tracker write.
   So even an authenticated, hostile email can't do anything but be classified.
 
-The action itself is low-stakes (a tracker *status*, logged with `source=email`
-and one-click reversible), so auto-applying verified mail is the default, with
-the chip as the safety net for the rest. Auto-updating from email never submits,
-sends, or deletes anything.
+The action itself is bounded (a forward-only tracker *status*, logged with
+`source=email`), so auto-applying verified mail is the default, with the chip as
+the safety net for the rest. Auto-updating from email never submits, sends, or
+deletes anything.
 
 **👤 My profile** (header button) is the structured intake form: personal details
 (name + email required), interests & hobbies (they give cover letters
@@ -265,20 +301,43 @@ console `y/N`, the deliberate Approve/Reject/Revise clicks are the gate, and eve
 one is written to the same audit log. It talks to the identical tracker MCP
 server, so the CLI's `/list` and `/docs` see the same entries.
 
-Endpoints: `POST /api/apply`, `POST /api/screen`, `POST /api/entries/{id}/revise`,
+Endpoints: `POST /api/apply`, `POST /api/screen`, `POST /api/entries/{id}/draft`,
+`POST /api/entries/{id}/revise`,
 `POST /api/entries/{id}/refresh`, `POST /api/refresh-all`, and `POST /api/email/sync`
 (background runs) + `GET /api/runs/{id}` (progress poll); `GET /api/entries`,
 `GET /api/entries/{id}`; `POST …/approve|reject|submitted`,
-`POST /api/entries/{id}/status` (inline dashboard status set);
+`POST …/shortlist|reopen`,
+`POST /api/entries/{id}/status` (server-validated next dashboard transition);
 `POST /api/email/dismiss/{message_id}`; `DELETE /api/entries/{id}`;
 `GET …/{id}/print/{resume|cover_letter}` (printable → browser Save-as-PDF);
 `GET/PUT /api/profile` (the profile editor, routed through the profile agent —
 a successful save also flags existing drafts stale).
 
 Both the CLI startup and the web startup **preflight** the LLM endpoint and every
-enabled MCP server with a live check (not a cached tool list) and fail with an
-actionable message if
-anything is down.
+enabled MCP server with a live check (not a cached tool list). The CLI fails with
+an actionable message when a dependency is down; the web shell stays reachable
+in a disabled setup state and displays the concrete redacted diagnosis.
+
+## Tests
+
+The regression suite is split across the same dependency boundary as the
+runtime servers:
+
+Current baseline: **58 passing tests** (52 client/jobs/tracker/web unit tests +
+2 real-transport MCP integration tests + 4 profile scoring tests),
+plus in-app browser verification of degraded startup, the principal ready-state
+UX paths, and blocked-vs-cleared review-gate states against local mock APIs.
+
+```bash
+# client + jobs + tracker + web security/state tests
+applyagent-client/.venv/bin/python -m unittest discover -s tests -p 'test_hardening.py' -v
+
+# real stdio MCP transport + namespacing + agent permissions + approval denial
+applyagent-client/.venv/bin/python -m unittest discover -s tests -p 'test_mcp_integration.py' -v
+
+# profile parsing/scoring tests
+server-profile/.venv/bin/python -m unittest discover -s tests -p 'test_profile_scoring.py' -v
+```
 
 ## Registry format (`mcp_servers.json`)
 
@@ -289,7 +348,8 @@ Per-entry transport; add/remove servers here with no code changes:
   "servers": {
     "profile": { "transport": "http",  "url": "http://127.0.0.1:8001/mcp", "enabled": true },
     "jobs":    { "transport": "stdio", "command": "python", "args": ["../server-jobs/jobs_server.py"], "enabled": true },
-    "tracker": { "transport": "stdio", "command": "python", "args": ["servers/tracker_stub.py"], "enabled": true }
+    "tracker": { "transport": "stdio", "command": "python", "args": ["servers/tracker_stub.py"], "env": {"TRACKER_DB": "/tmp/applyagent-tracker.json"}, "enabled": true },
+    "email":   { "transport": "stdio", "command": "python", "args": ["servers/email_stub.py"], "enabled": true }
   }
 }
 ```
@@ -297,7 +357,8 @@ Per-entry transport; add/remove servers here with no code changes:
 - `http`  → connects to a running server at `url`.
 - `stdio` → the client launches `command args` and speaks MCP over stdio.
   (`.py` args resolve relative to `applyagent-client/`; a bare `python` uses the
-  current interpreter.)
+  current interpreter.) An optional `env` object adds or overrides environment
+  variables for that subprocess, which supports isolated tests and deployments.
 
 Because every server is just a registry entry, the **real tracker swaps in for
 the stub with zero client changes** — same tool names, same namespace.
@@ -308,6 +369,7 @@ the stub with zero client changes** — same tool names, same namespace.
 | -------------------------------------------------------- | -------------------- |
 | `create_`, `update_`, `delete_`, `mark_`                 | **write → human y/N** |
 | `fetch_`, `score_`, `query_`, `get_`, `list_`, `read_`   | read → auto-allowed  |
+| any other prefix                                          | **denied by default** |
 
 **Bulk operations** (`/screen`, `/refresh all`) would be unusable with a y/N
 per write, so the gate asks **once for the whole batch** (a summary listing

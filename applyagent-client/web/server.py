@@ -12,13 +12,15 @@ Run:  uv run python -m web.server   →  http://127.0.0.1:8765
 from __future__ import annotations
 
 import asyncio
+import html as html_lib
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import markdown as md
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from config import load_config
@@ -27,17 +29,41 @@ from app.approvals import ApprovalGate
 from app.llm import LLMClient
 from app.logging_conf import AuditLogger
 from app.mcp_manager import MCPManager
-from app.orchestrator import Orchestrator, split_documents
+from app.orchestrator import Orchestrator, canonical_job_url, split_documents
+from web.sanitization import sanitize_html
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 _MD_EXT = ["extra", "sane_lists"]
 
-# in-memory registry of in-flight /apply runs: run_id -> progress dict
+# In-memory registry of background work. Entry-level claims prevent an expensive
+# draft/revise/refresh from racing a delete or status change in this web process.
 RUNS: dict[str, dict] = {}
+_MAX_RUNS = 200
+ACTIVE_ENTRY_RUNS: dict[str, str] = {}
+ACTIVE_URL_RUNS: set[str] = set()
+ACTIVE_GLOBAL_RUNS: set[str] = set()
+
+
+def _new_run(stage: str, *, partial: bool = False) -> str:
+    """Register a background run while bounding completed-run memory."""
+    while len(RUNS) >= _MAX_RUNS:
+        completed = next((rid for rid, run in RUNS.items()
+                          if run.get("status") != "running"), None)
+        if completed is None:
+            raise HTTPException(503, "too many background operations are already running")
+        RUNS.pop(completed)
+    run_id = uuid.uuid4().hex[:12]
+    RUNS[run_id] = {"status": "running", "stage": stage, "message": "",
+                    "result": None, "error": None}
+    if partial:
+        RUNS[run_id]["partial"] = []
+    return run_id
 
 
 class _State:
     cfg = manager = orch = tracker = profile = email = None
+    ready = False
+    startup_error = "Starting…"
 
 
 state = _State()
@@ -45,17 +71,26 @@ state = _State()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    cfg = load_config()
-    logger = AuditLogger(cfg.log_file)
-    # The deliberate Approve/Edit/Reject clicks are the human gate here (and are
-    # logged), so tool writes issued by the pipeline are auto-allowed.
-    approvals = ApprovalGate(cfg.write_prefixes, cfg.read_prefixes, auto_approve=True)
-    llm = LLMClient(cfg.llm_base_url, cfg.llm_api_key, cfg.llm_model)
-    await asyncio.to_thread(llm.preflight)  # fail fast if the LLM endpoint is down
-
-    manager = MCPManager(cfg.registry, cfg.root)
-    await manager.__aenter__()
+    state.ready = False
+    state.startup_error = "Starting…"
+    state.cfg = state.manager = state.orch = None
+    state.tracker = state.profile = state.email = None
+    ACTIVE_ENTRY_RUNS.clear()
+    ACTIVE_URL_RUNS.clear()
+    ACTIVE_GLOBAL_RUNS.clear()
+    manager = None
+    cfg = None
     try:
+        cfg = load_config()
+        logger = AuditLogger(cfg.log_file)
+        # The deliberate Approve/Edit/Reject clicks are the human gate here (and are
+        # logged), so tool writes issued by the pipeline are auto-allowed.
+        approvals = ApprovalGate(cfg.write_prefixes, cfg.read_prefixes, auto_approve=True)
+        llm = LLMClient(cfg.llm_base_url, cfg.llm_api_key, cfg.llm_model)
+        await asyncio.to_thread(llm.preflight)
+
+        manager = MCPManager(cfg.registry, cfg.root)
+        await manager.__aenter__()
         await manager.connect_and_verify()  # live check every enabled server
         await manager.aggregate_tools()
         agents = build_agents(cfg, manager, llm, approvals, logger)
@@ -65,12 +100,81 @@ async def lifespan(app: FastAPI):
         state.profile = agents["profile"]
         state.email = agents.get("email")
         state.orch = Orchestrator(cfg, manager, agents, llm, logger)
+        state.ready = True
+        state.startup_error = ""
+    except Exception as e:  # noqa: BLE001 — keep the web setup screen reachable
+        message = str(e) or type(e).__name__
+        if cfg and cfg.llm_api_key not in ("", "not-needed"):
+            message = message.replace(cfg.llm_api_key, "<redacted>")
+        state.startup_error = message[:2000]
+        if manager is not None:
+            await manager.__aexit__(None, None, None)
+            manager = None
+
+    try:
         yield
     finally:
-        await manager.__aexit__(None, None, None)
+        state.ready = False
+        if manager is not None:
+            await manager.__aexit__(None, None, None)
 
 
 app = FastAPI(title="ApplyAgent", lifespan=lifespan)
+app.add_middleware(
+    TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"])
+
+
+def _origin_allowed(origin: str | None, request) -> bool:
+    """Reject browser cross-site writes while allowing non-browser local clients."""
+    if not origin:
+        return True
+    expected = f"{request.url.scheme}://{request.url.netloc}".rstrip("/")
+    return origin.rstrip("/") == expected
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and not _origin_allowed(
+            request.headers.get("origin"), request):
+        return JSONResponse(status_code=403, content={"detail": "cross-origin writes are not allowed"})
+    if (request.url.path.startswith("/api/") and request.url.path != "/api/health"
+            and not state.ready):
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "ApplyAgent is not ready", "setup_error": state.startup_error})
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; object-src 'none'; base-uri 'none'; "
+        "frame-ancestors 'none'; img-src 'self' data:; "
+        "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.get("/api/health")
+async def api_health():
+    return {"ready": state.ready, "error": state.startup_error if not state.ready else ""}
+
+
+def _ensure_entry_idle(entry_id: str) -> None:
+    action = ACTIVE_ENTRY_RUNS.get(entry_id)
+    if action:
+        raise HTTPException(409, f"this application is currently {action}; wait for it to finish")
+
+
+def _claim_entry(entry_id: str, action: str) -> None:
+    _ensure_entry_idle(entry_id)
+    ACTIVE_ENTRY_RUNS[entry_id] = action
+
+
+def _release_entry(entry_id: str) -> None:
+    ACTIVE_ENTRY_RUNS.pop(entry_id, None)
+
+
+def _ensure_profile_idle() -> None:
+    if "profile" in ACTIVE_GLOBAL_RUNS:
+        raise HTTPException(409, "the profile is currently being saved; try again when it finishes")
 
 
 # --- request bodies ----------------------------------------------------------
@@ -109,23 +213,29 @@ async def api_profile_get():
 async def api_profile_put(req: ProfileReq):
     # A WRITE: routed through the profile agent so the approval policy and audit
     # log apply. The deliberate Save click in the UI is the human decision point.
-    res = await state.profile.call(
-        "profile_update_profile", {"profile": req.profile},
-        summary="Save profile (replaces the document and re-embeds the KB)")
-    if isinstance(res, dict) and res.get("errors"):
-        raise HTTPException(422, "; ".join(res["errors"]))
-    if isinstance(res, dict) and res.get("error"):
-        raise HTTPException(500, res["error"])
-    # The profile changed → existing drafts were built from old facts. FLAG them
-    # stale (no regeneration here — refresh is lazy or an explicit bulk action).
-    if isinstance(res, dict) and res.get("saved"):
-        stale = await state.orch.flag_stale_drafts()
-        res["stale_flagged"] = stale.get("flagged", [])
-    return res
+    if ACTIVE_ENTRY_RUNS or ACTIVE_URL_RUNS or ACTIVE_GLOBAL_RUNS:
+        raise HTTPException(409, "wait for background operations to finish before saving the profile")
+    ACTIVE_GLOBAL_RUNS.add("profile")
+    try:
+        res = await state.profile.call(
+            "profile_update_profile", {"profile": req.profile},
+            summary="Save profile (replaces the document and re-embeds the KB)")
+        if isinstance(res, dict) and res.get("errors"):
+            raise HTTPException(422, "; ".join(res["errors"]))
+        if isinstance(res, dict) and res.get("error"):
+            raise HTTPException(500, res["error"])
+        # The profile changed → existing drafts were built from old facts. FLAG them
+        # stale (no regeneration here — refresh is lazy or an explicit bulk action).
+        if isinstance(res, dict) and res.get("saved"):
+            stale = await state.orch.flag_stale_drafts()
+            res["stale_flagged"] = stale.get("flagged", [])
+        return res
+    finally:
+        ACTIVE_GLOBAL_RUNS.discard("profile")
 
 
 # --- pipeline (background run + polling) --------------------------------------
-async def _run_apply(run_id: str, url: str):
+async def _run_apply(run_id: str, url: str, url_key: str):
     def on_stage(name: str, message: str = ""):
         RUNS[run_id].update(stage=name, message=message)
     try:
@@ -133,14 +243,45 @@ async def _run_apply(run_id: str, url: str):
         RUNS[run_id].update(status="done", stage="done", result=result)
     except Exception as e:  # noqa: BLE001 — surface, don't crash the server
         RUNS[run_id].update(status="error", stage="error", error=str(e))
+    finally:
+        ACTIVE_URL_RUNS.discard(url_key)
+
+
+async def _run_draft_shortlisted(run_id: str, entry_id: str):
+    def on_stage(name: str, message: str = ""):
+        RUNS[run_id].update(stage=name, message=message)
+    try:
+        result = await state.orch.draft_shortlisted(entry_id, on_stage=on_stage)
+        RUNS[run_id].update(status="done", stage="done", result=result)
+    except Exception as e:  # noqa: BLE001 — surface through run polling
+        RUNS[run_id].update(status="error", stage="error", error=str(e))
+    finally:
+        _release_entry(entry_id)
 
 
 @app.post("/api/apply")
 async def api_apply(req: ApplyReq):
-    run_id = uuid.uuid4().hex[:8]
-    RUNS[run_id] = {"status": "running", "stage": "queued", "message": "",
-                    "result": None, "error": None}
-    asyncio.create_task(_run_apply(run_id, req.url))  # long job → poll /api/runs
+    _ensure_profile_idle()
+    try:
+        url_key = canonical_job_url(req.url)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    if url_key in ACTIVE_URL_RUNS:
+        raise HTTPException(409, "this job URL is already being processed")
+    run_id = _new_run("queued")
+    ACTIVE_URL_RUNS.add(url_key)
+    asyncio.create_task(_run_apply(run_id, req.url, url_key))  # long job → poll /api/runs
+    return {"run_id": run_id}
+
+
+@app.post("/api/entries/{entry_id}/draft")
+async def api_draft_shortlisted(entry_id: str):
+    _ensure_profile_idle()
+    _ensure_entry_idle(entry_id)
+    await _require_current_status(entry_id, {"shortlisted"})
+    run_id = _new_run("queued")
+    _claim_entry(entry_id, "being drafted")
+    asyncio.create_task(_run_draft_shortlisted(run_id, entry_id))
     return {"run_id": run_id}
 
 
@@ -152,6 +293,8 @@ async def _run_revise(run_id: str, entry_id: str, instruction: str):
         RUNS[run_id].update(status="done", stage="done", result=result)
     except Exception as e:  # noqa: BLE001
         RUNS[run_id].update(status="error", stage="error", error=str(e))
+    finally:
+        _release_entry(entry_id)
 
 
 @app.get("/api/runs/{run_id}")
@@ -165,7 +308,7 @@ async def api_run(run_id: str):
 # --- bulk screening (one isolated sub-agent per posting; no drafts) -----------
 # The UI's explicit "Screen" confirmation is the batch approval; like every
 # other web write the per-call gate runs auto_approve (see lifespan).
-async def _run_screen(run_id: str, urls: list[str]):
+async def _run_screen(run_id: str, urls: list[str], url_keys: set[str]):
     total, done = len(urls), []
 
     def on_progress(r: dict):
@@ -177,17 +320,30 @@ async def _run_screen(run_id: str, urls: list[str]):
         RUNS[run_id].update(status="done", stage="done", result=result)
     except Exception as e:  # noqa: BLE001
         RUNS[run_id].update(status="error", stage="error", error=str(e))
+    finally:
+        ACTIVE_GLOBAL_RUNS.discard("screen")
+        ACTIVE_URL_RUNS.difference_update(url_keys)
 
 
 @app.post("/api/screen")
 async def api_screen(req: ScreenReq):
+    _ensure_profile_idle()
     urls = [u for u in (u.strip() for u in req.urls) if u]
     if not urls:
         raise HTTPException(422, "no URLs to screen")
-    run_id = uuid.uuid4().hex[:8]
-    RUNS[run_id] = {"status": "running", "stage": "screening", "message": "",
-                    "result": None, "error": None, "partial": []}
-    asyncio.create_task(_run_screen(run_id, urls))
+    try:
+        url_keys = {canonical_job_url(url) for url in urls}
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    if "screen" in ACTIVE_GLOBAL_RUNS:
+        raise HTTPException(409, "a bulk screening run is already active")
+    overlap = url_keys & ACTIVE_URL_RUNS
+    if overlap:
+        raise HTTPException(409, "one or more job URLs are already being processed")
+    run_id = _new_run("screening", partial=True)
+    ACTIVE_GLOBAL_RUNS.add("screen")
+    ACTIVE_URL_RUNS.update(url_keys)
+    asyncio.create_task(_run_screen(run_id, urls, url_keys))
     return {"run_id": run_id}
 
 
@@ -200,19 +356,25 @@ async def _run_refresh(run_id: str, entry_id: str):
         RUNS[run_id].update(status="done", stage="done", result=result)
     except Exception as e:  # noqa: BLE001
         RUNS[run_id].update(status="error", stage="error", error=str(e))
+    finally:
+        _release_entry(entry_id)
 
 
 @app.post("/api/entries/{entry_id}/refresh")
 async def api_refresh(entry_id: str):
     # Rebuild THIS entry's draft against the current profile → pending_review.
-    run_id = uuid.uuid4().hex[:8]
-    RUNS[run_id] = {"status": "running", "stage": "queued", "message": "",
-                    "result": None, "error": None}
+    _ensure_profile_idle()
+    _ensure_entry_idle(entry_id)
+    entry = await _require_current_status(entry_id, {"pending_review", "ready_to_submit"})
+    if not entry.get("needs_update"):
+        raise HTTPException(409, "this draft already uses the current profile")
+    run_id = _new_run("queued")
+    _claim_entry(entry_id, "being refreshed")
     asyncio.create_task(_run_refresh(run_id, entry_id))
     return {"run_id": run_id}
 
 
-async def _run_refresh_all(run_id: str):
+async def _run_refresh_all(run_id: str, entry_ids: list[str]):
     done = []
 
     def on_progress(r: dict):
@@ -223,6 +385,10 @@ async def _run_refresh_all(run_id: str):
         RUNS[run_id].update(status="done", stage="done", result=result)
     except Exception as e:  # noqa: BLE001
         RUNS[run_id].update(status="error", stage="error", error=str(e))
+    finally:
+        ACTIVE_GLOBAL_RUNS.discard("bulk_refresh")
+        for entry_id in entry_ids:
+            _release_entry(entry_id)
 
 
 @app.post("/api/email/sync")
@@ -230,9 +396,10 @@ async def api_email_sync():
     """Check the inbox and auto-update / propose statuses. The user clicking
     'Check email' is the batch approval; auto-applies run under auto_approve and
     are logged with source=email. Runs in the background → poll /api/runs/{id}."""
-    run_id = uuid.uuid4().hex[:8]
-    RUNS[run_id] = {"status": "running", "stage": "email", "message": "",
-                    "result": None, "error": None}
+    if "email" in ACTIVE_GLOBAL_RUNS:
+        raise HTTPException(409, "email sync is already running")
+    run_id = _new_run("email")
+    ACTIVE_GLOBAL_RUNS.add("email")
 
     async def _run():
         try:
@@ -240,6 +407,8 @@ async def api_email_sync():
             RUNS[run_id].update(status="done", stage="done", result=result)
         except Exception as e:  # noqa: BLE001
             RUNS[run_id].update(status="error", stage="error", error=str(e))
+        finally:
+            ACTIVE_GLOBAL_RUNS.discard("email")
     asyncio.create_task(_run())
     return {"run_id": run_id}
 
@@ -258,10 +427,20 @@ async def api_email_dismiss(message_id: str):
 async def api_refresh_all():
     # The UI's explicit confirmation is the batch approval (mirrors the CLI's
     # approve_batch). All results land as pending_review — never bulk-approved.
-    run_id = uuid.uuid4().hex[:8]
-    RUNS[run_id] = {"status": "running", "stage": "refreshing", "message": "",
-                    "result": None, "error": None, "partial": []}
-    asyncio.create_task(_run_refresh_all(run_id))
+    _ensure_profile_idle()
+    if "bulk_refresh" in ACTIVE_GLOBAL_RUNS:
+        raise HTTPException(409, "a bulk refresh is already active")
+    entries = await state.orch.list_stale()
+    entry_ids = [e.get("entry_id") for e in entries if e.get("entry_id")]
+    if not entry_ids:
+        raise HTTPException(409, "there are no stale drafts to refresh")
+    for entry_id in entry_ids:
+        _ensure_entry_idle(entry_id)
+    run_id = _new_run("refreshing", partial=True)
+    ACTIVE_GLOBAL_RUNS.add("bulk_refresh")
+    for entry_id in entry_ids:
+        ACTIVE_ENTRY_RUNS[entry_id] = "being refreshed in bulk"
+    asyncio.create_task(_run_refresh_all(run_id, entry_ids))
     return {"run_id": run_id}
 
 
@@ -293,66 +472,128 @@ async def api_entry(entry_id: str):
     documents = docs.get("documents", {}) if isinstance(docs, dict) else {}
     resume, cover, notes = _docs_of(documents)
     review = documents.get("review_notes", "")
+    review_attempts = documents.get("review_attempts") or []
     def html(t):
-        return md.markdown(t, extensions=_MD_EXT) if t else ""
+        return sanitize_html(md.markdown(t, extensions=_MD_EXT)) if t else ""
     return {
         "entry": meta,
         "resume_html": html(resume),
         "cover_letter_html": html(cover),
         "coverage_notes_html": html(notes),
         "review_html": html(review),
+        "review_attempts": [
+            {
+                "pass": attempt.get("pass"),
+                "quality_score": attempt.get("quality_score"),
+                "confidence": attempt.get("confidence"),
+                "ready": bool(attempt.get("ready")),
+                "review_html": html(attempt.get("review", "")),
+            }
+            for attempt in review_attempts
+            if isinstance(attempt, dict)
+        ],
     }
 
 
-async def _set_status(entry_id: str, status: str, source: str = "human", note: str = ""):
+async def _set_status(entry_id: str, status: str, source: str = "human", note: str = "",
+                      reason: str = ""):
     res = await state.tracker.call(
         "tracker_update_status",
-        {"entry_id": entry_id, "status": status, "source": source, "note": note})
+        {"entry_id": entry_id, "status": status, "source": source,
+         "note": note, "reason": reason})
     if isinstance(res, dict) and res.get("error"):
         raise HTTPException(404, res["error"])
     return res
 
 
-# Statuses the dashboard's inline control may set by hand (the email agent adds
-# the OUTCOME ones automatically; these are the human-settable superset).
-_SETTABLE_STATUSES = {"ready_to_submit", "rejected", "submitted",
-                      "interviewing", "offer", "declined", "ghosted"}
+async def _require_current_status(entry_id: str, allowed: set[str]) -> dict:
+    entry = await state.tracker.call("tracker_get_entry", {"entry_id": entry_id})
+    if isinstance(entry, dict) and entry.get("error"):
+        raise HTTPException(404, entry["error"])
+    current = entry.get("status") if isinstance(entry, dict) else None
+    if current not in allowed:
+        raise HTTPException(
+            409, f"entry is {current!r}; this action requires one of {sorted(allowed)}")
+    return entry
 
 
 @app.post("/api/entries/{entry_id}/status")
 async def api_status(entry_id: str, req: StatusReq):
-    if req.status not in _SETTABLE_STATUSES:
-        raise HTTPException(422, f"status must be one of {sorted(_SETTABLE_STATUSES)}")
+    _ensure_entry_idle(entry_id)
+    entry = await _require_current_status(entry_id, {
+        "recorded", "shortlisted", "flagged", "pending_review", "ready_to_submit",
+        "rejected", "submitted", "interviewing", "offer", "declined", "ghosted",
+    })
+    allowed = entry.get("allowed_statuses", [])
+    if req.status not in allowed:
+        choices = ", ".join(allowed) or "no dashboard transitions"
+        raise HTTPException(
+            409, f"cannot change {entry.get('status')!r} to {req.status!r}; allowed: {choices}")
     return await _set_status(entry_id, req.status, source="human")
 
 
 @app.post("/api/entries/{entry_id}/approve")
 async def api_approve(entry_id: str):
+    _ensure_entry_idle(entry_id)
+    entry = await _require_current_status(entry_id, {"pending_review"})
+    if entry.get("review_pass") is False:
+        score = entry.get("review_quality_score")
+        confidence = entry.get("review_confidence")
+        raise HTTPException(
+            409,
+            f"automated review has not cleared the quality gate "
+            f"(quality {score}, confidence {confidence}); request changes first",
+        )
     return await _set_status(entry_id, "ready_to_submit")
 
 
 @app.post("/api/entries/{entry_id}/reject")
 async def api_reject(entry_id: str):
+    _ensure_entry_idle(entry_id)
+    await _require_current_status(entry_id, {"pending_review", "ready_to_submit"})
     return await _set_status(entry_id, "rejected")
 
 
 @app.post("/api/entries/{entry_id}/submitted")
 async def api_submitted(entry_id: str):
+    _ensure_entry_idle(entry_id)
+    await _require_current_status(entry_id, {"ready_to_submit"})
     return await _set_status(entry_id, "submitted")
 
 
 @app.post("/api/entries/{entry_id}/revise")
 async def api_revise(entry_id: str, req: ReviseReq):
     # Natural-language edit: an agent redoes the application from the request.
-    run_id = uuid.uuid4().hex[:8]
-    RUNS[run_id] = {"status": "running", "stage": "queued", "message": "",
-                    "result": None, "error": None}
-    asyncio.create_task(_run_revise(run_id, entry_id, req.instruction))
+    _ensure_profile_idle()
+    _ensure_entry_idle(entry_id)
+    await _require_current_status(entry_id, {"pending_review", "ready_to_submit"})
+    instruction = req.instruction.strip()
+    if not instruction:
+        raise HTTPException(422, "describe the change you want")
+    run_id = _new_run("queued")
+    _claim_entry(entry_id, "being revised")
+    asyncio.create_task(_run_revise(run_id, entry_id, instruction))
     return {"run_id": run_id}
+
+
+@app.post("/api/entries/{entry_id}/shortlist")
+async def api_shortlist(entry_id: str):
+    _ensure_entry_idle(entry_id)
+    await _require_current_status(entry_id, {"flagged"})
+    return await _set_status(
+        entry_id, "shortlisted", reason="human moved flagged job to shortlist")
+
+
+@app.post("/api/entries/{entry_id}/reopen")
+async def api_reopen(entry_id: str):
+    _ensure_entry_idle(entry_id)
+    await _require_current_status(entry_id, {"rejected"})
+    return await _set_status(entry_id, "pending_review", reason="reopened for review")
 
 
 @app.delete("/api/entries/{entry_id}")
 async def api_delete(entry_id: str):
+    _ensure_entry_idle(entry_id)
     res = await state.tracker.call("tracker_delete_entry", {"entry_id": entry_id})
     if isinstance(res, dict) and res.get("error"):
         raise HTTPException(404, res["error"])
@@ -365,16 +606,20 @@ async def api_delete(entry_id: str):
 # section headers, 10pt body) and the cover letter (business-letter format).
 @app.get("/api/entries/{entry_id}/print/{doc}", response_class=HTMLResponse)
 async def api_print(entry_id: str, doc: str):
+    if doc not in ("resume", "cover_letter", "cover"):
+        raise HTTPException(404, "doc must be 'resume' or 'cover_letter'")
     docs = await state.tracker.call("tracker_get_documents", {"entry_id": entry_id})
+    if isinstance(docs, dict) and docs.get("error"):
+        raise HTTPException(404, docs["error"])
     documents = docs.get("documents", {}) if isinstance(docs, dict) else {}
     resume, cover, _ = _docs_of(documents)
     if doc == "resume":
-        body = md.markdown(resume or "*(no résumé)*", extensions=_MD_EXT)
+        body = sanitize_html(md.markdown(resume or "*(no résumé)*", extensions=_MD_EXT))
         return HTMLResponse(_page(f"{entry_id} — Résumé", body, _RESUME_CSS))
     if doc in ("cover_letter", "cover"):
-        body = md.markdown(cover or "*(no cover letter)*", extensions=_MD_EXT)
+        body = sanitize_html(md.markdown(cover or "*(no cover letter)*", extensions=_MD_EXT))
         return HTMLResponse(_page(f"{entry_id} — Cover letter", body, _LETTER_CSS))
-    raise HTTPException(404, "doc must be 'resume' or 'cover_letter'")
+    raise AssertionError("validated document kind was not rendered")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -416,7 +661,8 @@ _LETTER_CSS = """
 
 
 def _page(title: str, body: str, css: str) -> str:
-    return (f'<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>'
+    safe_title = html_lib.escape(title, quote=True)
+    return (f'<!doctype html><html><head><meta charset="utf-8"><title>{safe_title}</title>'
             f'<style>{css}</style></head><body>{_BAR}{body}</body></html>')
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 # Keys whose *values* are candidate PII / untrusted bulk text → never logged raw.
@@ -16,8 +17,11 @@ PII_KEYS = {
     "text", "evidence", "matches", "job_text", "documents", "docs",
     "resume", "cover_letter", "draft", "review_notes",
     # structured profile payloads (get_profile / update_profile)
-    "profile", "personal", "experience", "education", "projects",
+    "profile", "meta", "personal", "experience", "education", "projects",
     "skills", "interests",
+    # inbox data is personal correspondence and must never land in the audit log
+    "body", "subject", "from_email", "from_name", "from_domain", "to_email",
+    "auth", "note", "edit_notes",
 }
 _MAX_STR = 160
 
@@ -47,7 +51,8 @@ class AuditLogger:
         self._log.propagate = False
         if not self._log.handlers:
             fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
-            fh = logging.FileHandler(log_file, encoding="utf-8")
+            fh = RotatingFileHandler(
+                log_file, maxBytes=2 * 1024 * 1024, backupCount=3, encoding="utf-8")
             fh.setFormatter(fmt)
             ch = logging.StreamHandler()
             ch.setFormatter(logging.Formatter("  [audit] %(message)s"))

@@ -76,10 +76,12 @@ def _load() -> dict:
     try:
         with open(DB_PATH, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, json.JSONDecodeError):
+    except FileNotFoundError:
         db = _seed()
         _save(db)
         return db
+    except json.JSONDecodeError as e:
+        raise RuntimeError(f"email database is corrupt; refusing to overwrite {DB_PATH}") from e
 
 
 def _save(db: dict) -> None:

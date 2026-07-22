@@ -208,7 +208,8 @@ async def amain() -> int:
                     f"Bulk refresh {len(stale)} stale draft(s) against the CURRENT profile:\n"
                     f"{listing}\n"
                     f"Old drafts are archived as versions; results land as PENDING_REVIEW\n"
-                    f"(review each before submitting). Costs ~2 LLM calls per entry.")
+                    f"(review each before submitting). Costs 2–4 LLM calls per entry, "
+                    f"depending on whether repair is needed.")
                 if not decision.allowed:
                     print("✗ Bulk refresh declined — nothing changed.")
                     continue
@@ -230,8 +231,9 @@ async def amain() -> int:
                     print("usage: /refresh <entry_id> | /refresh all")
                     continue
                 try:
-                    # The console y/N on the tracker write is the human gate, so an
-                    # approved refresh goes straight back to ready_to_submit.
+                    # The console y/N on the tracker write is the human gate. A
+                    # refresh requests ready_to_submit, but the orchestrator
+                    # falls back to pending_review if its final audit is weak.
                     res = await orch.refresh_entry(
                         arg, status_after="ready_to_submit",
                         on_stage=lambda _n, m: print(f"→ {m}"))
@@ -241,6 +243,8 @@ async def amain() -> int:
                         line = f"✓ {res['entry_id']} refreshed (profile v{res['profile_version']}) — fit {res['score']:.0%} ({res['rating']})"
                         if res.get("below_threshold"):
                             line += "  ⚠ now below the fit threshold"
+                        if not res.get("review_pass", True):
+                            line += "  ⚠ reviewer gate failed; left pending review"
                         print(line)
                 except ValueError as e:
                     print(f"✗ {e}")

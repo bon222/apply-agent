@@ -1,8 +1,9 @@
 """Human-in-the-loop approval gate.
 
-Reads (fetch_/score_/query_/get_/list_) run automatically. Writes
-(create_/update_/delete_) require an explicit console y/N — the client NEVER
-auto-applies. Policy prefixes are configured in config.py.
+Known reads (fetch_/score_/query_/get_/list_/read_) run automatically. Writes
+(create_/update_/delete_/mark_) require an explicit console y/N. Unknown tool
+names fail closed: extending a server with a new verb can never silently bypass
+the approval policy. Prefixes are configured in config.py.
 """
 from __future__ import annotations
 
@@ -39,10 +40,15 @@ class ApprovalGate:
     def is_write(self, raw_name: str) -> bool:
         return raw_name.startswith(self.write_prefixes)
 
+    def is_read(self, raw_name: str) -> bool:
+        return raw_name.startswith(self.read_prefixes)
+
     def check(self, raw_name: str, namespaced: str, args: dict, summary: str | None = None) -> Decision:
         """Gate a pending call. `raw_name` is the un-namespaced tool name."""
-        if not self.is_write(raw_name):
+        if self.is_read(raw_name):
             return Decision(True, "auto-allowed read")
+        if not self.is_write(raw_name):
+            return Decision(False, "denied: tool name is not covered by read/write policy")
         if self.auto_approve:
             return Decision(True, "auto-approved (AUTO_APPROVE)")
 
