@@ -16,7 +16,7 @@
 - [x] Client comparison using current official documentation
 - [x] Final DOCX visually verified (12 pages; render inspection + preset audit)
 - [x] Final PDF visually verified (Poppler render; Letter; 12 pages)
-- [ ] Git commit and push verified
+- [x] Git commit and push verified (`main`, commit `118d626`)
 
 ## Verification commands
 
