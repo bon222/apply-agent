@@ -28,14 +28,19 @@ CLAUDE.md
 .claude/
 .agents/
 
-# Superseded local course exports — retained on disk, excluded from submission.
+# Course submissions — retained locally, never published to the repository.
 ApplyAgent - Assignment 3 - Testing and Validation.docx
 ApplyAgent - Assignment 3 - Testing and Validation.pdf
 ApplyAgent - Project 2 - Repository Link.docx
 ApplyAgent - Project 2 - Repository Link.pdf
 Starting the web page with the profile server not started and then again with it started.docx
+ApplyAgent - Multi-Agent MCP Client Workspace.docx
+docs/ApplyAgent_Multi-Agent_MCP_Client_Workspace_Plan.md
+docs/SUBMISSION_CHECKLIST.md
+docs/evidence/
+output/pdf/
 
-# Render/inspection intermediates; keep only the final PDF under output/pdf/.
+# Render/inspection intermediates.
 output/report-render/
 output/pdf-qa/
 applyagent-client/HANDOFF.md

@@ -1,22 +1,5 @@
 # ApplyAgent
 
-**Topic:** Privacy-first job-application orchestration with a specialized
-multi-agent MCP client
-
-**Author / team:** Aaron Herbert (individual project)
-
-## Abstract
-
-ApplyAgent is a custom, local-first multi-agent MCP workspace for screening job
-postings and producing grounded application drafts without surrendering control
-of candidate data or automating submission. A deterministic Planner/Main Agent
-coordinates least-privilege Executor Agents over four MCP servers, sends every
-draft to an independent Reviewer Agent, enforces fit and quality gates, and
-requires human approval before writes. The workspace includes config-driven MCP
-discovery, reusable instructions and skills, PII-redacted rotating audit logs,
-fail-closed error handling, 58 unit/integration tests, a CLI, and an optional web
-dashboard.
-
 An MCP-based job-application assistant: a custom **MCP client** runs a
 multi-agent workflow — fetch a posting, score fit against a local candidate
 profile, and (only after human approval) draft and review grounded application
@@ -60,13 +43,3 @@ network.
 
 See [`applyagent-client/README.md`](applyagent-client/README.md) for full
 setup and usage (uv, `.env`, starting the profile server, CLI and web GUI).
-
-## Assignment submission package
-
-- [`ApplyAgent - Multi-Agent MCP Client Workspace.docx`](ApplyAgent%20-%20Multi-Agent%20MCP%20Client%20Workspace.docx) — formatted report
-- [`output/pdf/ApplyAgent - Multi-Agent MCP Client Workspace.pdf`](output/pdf/ApplyAgent%20-%20Multi-Agent%20MCP%20Client%20Workspace.pdf) — submission PDF
-- [`docs/ApplyAgent_Multi-Agent_MCP_Client_Workspace_Plan.md`](docs/ApplyAgent_Multi-Agent_MCP_Client_Workspace_Plan.md) — version-controlled workspace plan
-- [`docs/evidence/exported-mcp-session.json`](docs/evidence/exported-mcp-session.json) — sanitized exported live session
-- [`docs/evidence/exported-mcp-session.html`](docs/evidence/exported-mcp-session.html) — browser-readable proof view
-- [`docs/evidence/sample-audit.log`](docs/evidence/sample-audit.log) — sanitized sample log
-- [`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md) — verification and deliverable checklist
