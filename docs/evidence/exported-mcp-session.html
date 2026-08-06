@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>ApplyAgent MCP Evidence</title><style>
+:root { color-scheme: light; --ink:#0b2545; --blue:#2e74b5; --line:#cbd5e1; --pale:#eef5fb; --green:#176b3a; }
+* { box-sizing:border-box } body { margin:0; font:16px/1.45 Inter,Arial,sans-serif; color:#172033; background:#f6f8fb }
+main { max-width:1180px; margin:auto; padding:42px 32px 56px }
+.eyebrow { text-transform:uppercase; letter-spacing:.12em; font-weight:800; color:var(--blue); font-size:13px }
+h1 { color:var(--ink); font-size:36px; margin:6px 0 8px } .sub { color:#536174; max-width:820px; margin:0 0 24px }
+.pass { display:inline-block; background:#def4e5; color:var(--green); border:1px solid #9bd1ad; border-radius:999px; padding:7px 14px; font-weight:800 }
+.flow { margin:20px 0 26px; padding:13px 18px; border-left:5px solid var(--blue); background:var(--pale); color:var(--ink); font-weight:700 }
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px }
+.card { background:white; border:1px solid var(--line); border-radius:12px; padding:20px; box-shadow:0 3px 12px #0b25450c }
+.stage { color:var(--blue); font-weight:800; font-size:13px; text-transform:uppercase; letter-spacing:.06em }
+h2 { font-size:19px; margin:7px 0 15px; color:var(--ink) } dl { margin:0; display:grid; grid-template-columns:190px 1fr; gap:6px 12px }
+dt { font-weight:700; color:#536174 } dd { margin:0; word-break:break-word } footer { margin-top:24px; color:#64748b; font-size:13px }
+@media(max-width:760px) { .grid { grid-template-columns:1fr } dl { grid-template-columns:1fr } }
+</style></head><body><main>
+<div class="eyebrow">Sanitized exported session</div><h1>ApplyAgent multi-agent MCP proof</h1>
+<p class="sub">Live Project 1 profile server plus real repository stdio transports. Candidate content and secrets are omitted; audit payloads are redacted.</p>
+<span class="pass">✓ PASS</span>
+<div class="flow">Planner -&gt; Executors -&gt; MCP servers -&gt; Reviewer -&gt; approved tracker write</div>
+<section class="grid"><article class="card"><div class="stage">Planner</div><h2>request decomposed; enabled MCP servers verified</h2><dl><dt>Servers</dt><dd>[&quot;profile&quot;, &quot;jobs&quot;, &quot;tracker&quot;, &quot;email&quot;]</dd><dt>Namespaced Tool Counts</dt><dd>{&quot;profile&quot;: 4, &quot;jobs&quot;: 1, &quot;tracker&quot;: 9, &quot;email&quot;: 3}</dd></dl></article><article class="card"><div class="stage">Profile Executor -&gt; Project 1 MCP server</div><h2>structured profile retrieved (content redacted)</h2><dl><dt>Top Level Sections</dt><dd>[&quot;kb_chunks&quot;, &quot;meta&quot;, &quot;profile&quot;, &quot;profile_version&quot;]</dd></dl></article><article class="card"><div class="stage">Fit Executor -&gt; Project 1 MCP server</div><h2>ATS fit score returned</h2><dl><dt>Overall Score</dt><dd>0.976</dd><dt>Rating</dt><dd>Excellent match</dd></dl></article><article class="card"><div class="stage">Reviewer -&gt; Project 1 MCP server</div><h2>grounding query, resource, and reusable review prompt returned</h2><dl><dt>Evidence Matches</dt><dd>2</dd><dt>Guidelines Chars</dt><dd>14137</dd><dt>Review Prompt Chars</dt><dd>1711</dd></dl></article><article class="card"><div class="stage">Tracker Executor -&gt; MCP server</div><h2>approved write persisted in isolated tracker</h2><dl><dt>Entry Id</dt><dd>app-0001</dd><dt>Approval</dt><dd>human approval recorded for demonstration write</dd></dl></article><article class="card"><div class="stage">Policy enforcement</div><h2>cross-agent tracker call denied before transport; allowed inbox read succeeded</h2><dl><dt>Denial Contains Least Privilege</dt><dd>True</dd><dt>Unread Fixture Messages</dt><dd>4</dd></dl></article></section>
+<footer>Generated 2026-07-22T20:58:00.453604+00:00 · Source: docs/evidence/exported-mcp-session.json</footer>
+</main></body></html>

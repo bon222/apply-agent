@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 *.pyo
 .python-version
+.pytest_cache/
 
 # Generated vector stores — rebuilt by each server's kb_build
 **/data/chroma/
@@ -29,18 +30,18 @@ CLAUDE.md
 .agents/
 
 # Course submissions — retained locally, never published to the repository.
-ApplyAgent - Assignment 3 - Testing and Validation.docx
-ApplyAgent - Assignment 3 - Testing and Validation.pdf
-ApplyAgent - Project 2 - Repository Link.docx
-ApplyAgent - Project 2 - Repository Link.pdf
-Starting the web page with the profile server not started and then again with it started.docx
-ApplyAgent - Multi-Agent MCP Client Workspace.docx
+*.docx
+*.pdf
+*.pptx
 docs/ApplyAgent_Multi-Agent_MCP_Client_Workspace_Plan.md
 docs/SUBMISSION_CHECKLIST.md
-docs/evidence/
-output/pdf/
+output/
+submission-project3/
+scripts/generate_submission_report.py
 
-# Render/inspection intermediates.
-output/report-render/
-output/pdf-qa/
+# Build/render scratch and session-continuation notes.
+.tmp/
 applyagent-client/HANDOFF.md
+
+# Presentation speaking notes — kept local.
+ApplyAgent - Presenter Guide.md

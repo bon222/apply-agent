@@ -3,5 +3,7 @@
 __pycache__/
 *.pyc
 applyagent.log
+applyagent.log.*
 tracker_db.json
 tracker_db.json.tmp
+email_inbox.json

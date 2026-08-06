@@ -43,13 +43,26 @@ Two **bulk workflows** build on that core:
   the previous draft as a **version** (with the profile version it was built
   from) and re-scores + re-gathers evidence against the current profile.
 
+**Career Intelligence** analyzes every successfully fetched tracked job before
+the fit gate, including flagged and below-threshold jobs. The existing metadata
+LLM call now returns company, position, role family, and 8–12 typed, reusable
+capabilities with source attribution (16 maximum). Before that call, the client
+isolates the real posting body from corporate navigation, products, legal copy,
+and related links. Model output is accepted only when its source quote is grounded
+in that body; failure falls back to a conservative deterministic capability scan. The
+profile MCP assesses only stored evidence, while the tracker stores versioned
+observations and calculates role-filtered counts, recurring gaps, strengths,
+and one transparent highest-return focus. Interview preparation is an explicit,
+cached, no-tools LLM call grounded in those stored facts and never predicts a
+hiring outcome.
+
 ## The four servers
 
 | Server | Transport | Owns |
 |---|---|---|
-| `profile` (`../server-profile/`) | HTTP `:8001` (run separately) | structured profile (read/**write**), Chroma KB + local Ollama embeddings, ATS scoring, `cv://guidelines`, draft/review prompts. No general network access — PII stays local. |
+| `profile` (`../server-profile/`) | HTTP `:8001` (run separately) | structured profile (read/**write**), Chroma KB + local Ollama embeddings, ATS scoring, bounded read-only skill-evidence assessment, `cv://guidelines`, draft/review prompts. No general network access — PII stays local. |
 | `jobs` (`../server-jobs/`) | stdio (client-launched) | `fetch_job_posting` — the only server allowed online; output is untrusted. |
-| `tracker` (`servers/tracker_stub.py`) | stdio (client-launched) | application state: entries, server-enforced status transitions (draft-stage + employer-outcome), **status history**, **draft version history**, and the **stale (`needs_update`) flag** (stub — the real Server 2 swaps in with zero client changes). |
+| `tracker` (`servers/tracker_stub.py`) | stdio (client-launched) | application state: entries, status/draft history, draft staleness, validated top-level `skill_analysis`, interview-prep cache, and deterministic cross-application aggregation (stub — the real Server 2 swaps in with zero client changes). |
 | `email` (`servers/email_stub.py`) | stdio (client-launched) | read-only inbox: message envelopes with **SPF/DKIM/DMARC** verdicts + untrusted bodies, for status auto-update (stub — real Gmail/IMAP swaps in with zero client changes). |
 
 ## Workflow
@@ -59,18 +72,32 @@ Two **bulk workflows** build on that core:
   │
   ▼  fit agent     ── jobs_fetch_job_posting(url)            [least privilege]
   │      └─ job_text starts "Warning:" or fetch fails ─► tracker: create_entry(flagged) ─► done
-  ▼  fit agent     ── profile_score_job_fit(job_text)   (queries the profile KB internally)
+  ▼  ISOLATE       ── real job body only; remove navigation/product/footer/legal noise
+  ▼  no-tools LLM  ── company + position + role family + typed, source-backed capabilities
+  │      └─ unavailable/malformed ─► conservative deterministic capability extraction
+  ▼  VALIDATE      ── source quote + closed enums + product/context exclusion + dedupe
+  ▼  fit agent     ── profile_score_job_fit(job_text, requirements) (same vetted set)
+  ▼  fit agent     ── profile_assess_skill_requirements(...) ─► tracker skill_analysis
   │
   ▼  GATE: overall_score ≥ FIT_THRESHOLD ?
   │      └─ no ─► tracker agent: create_entry(flagged, score, critical_gaps) ─► done
   │
   yes
   │
-  ▼  profile agent ── profile_get_profile() ─► VERBATIM contact block (exact name/email/links)
-  ▼  fit agent     ── profile_query_profile(...) ─► grounding evidence  (no fabrication)
-  ▼  builder       ── draft_application PROMPT + evidence ─► draft   (prompt = instructions for OUR LLM)
+  ▼  profile agent ── profile_get_profile() ─► FULL structured profile, every bullet
+  │                    labelled [exp.0.b3] so each claim stays traceable
+  ▼  fit agent     ── profile_query_profile(...) ─► relevance hints (a priority signal,
+  │                    not a filter — the builder still selects from the whole record)
+  ▼  builder       ── draft_application PROMPT ─► ApplicationSpec (structured JSON content)
+  ▼  RENDER        ── spec ─► .docx + Markdown + ATS-safe .txt      [deterministic, no LLM]
+  ▼  RULE CHECK    ── tense, pronouns, periods, banned openers, dates, page budget,
+  │                    and every figure diffed against its source bullet
+  ▼  AUTO-FIT      ── over budget? drop least-relevant whole bullets; preserve ATS evidence first
+  ▼  ATS SCORE     ── literal coverage vs the vetted set + all strong/partial supported terms
   ▼  reviewer      ── review_application PROMPT ─► verdict + quality + confidence
-  │      └─ weak/uncertain ─► builder repairs from feedback ─► reviewer pass 2
+  │                    (semantics only — formatting is already machine-guaranteed)
+  │      └─ any blocking violation, missed ATS target, or weak review
+  │           ─► builder repairs from the MEASURED findings ─► pass 2
   │      └─ still below gate ─► tracker: pending_review (Approve blocked)
   ▼  APPROVAL      ── show summary, require human y/N               [human-in-the-loop]
   ▼  tracker       ── create_entry(ready_to_submit, score, documents)
@@ -95,7 +122,7 @@ Two **bulk workflows** build on that core:
 Isolation is the point: each posting is judged in a **fresh sub-agent context**
 (same role, same least-privilege allow-list — see `Agent.spawn`), and
 `score_job_fit` is fully deterministic, so screening costs only ~1 small LLM
-call per posting (company/role extraction). No drafts are produced.
+call per posting (structured company/role/skill extraction). No drafts are produced.
 
 ### Stale drafts + refresh (`/refresh`) — profile changes never silently rot drafts
 
@@ -152,19 +179,47 @@ same as Server 1.
 ```bash
 cd applyagent-client
 uv venv --python 3.12                 # creates .venv
-uv pip install -r requirements.txt
+uv pip install -r requirements.lock   # exact tested dependency set
 cp .env.example .env                  # then edit LLM_BASE_URL / LLM_API_KEY / LLM_MODEL
 ```
+
+`requirements.txt` remains the readable direct-dependency source. The lock file intentionally
+holds the MCP SDK on the tested 1.x line; MCP SDK 2.x is a separate migration, not an automatic
+dependency refresh.
 
 Point `.env` at any **OpenAI-compatible** endpoint (Ollama, LM Studio, vLLM,
 OpenAI, …). `FIT_THRESHOLD` (default `0.7`) sets the fit gate. The bounded
 self-improvement loop defaults to two reviewer passes (`MAX_REVIEW_PASSES=2`),
 with `REVIEW_QUALITY_THRESHOLD=85` and `REVIEW_CONFIDENCE_THRESHOLD=0.70`.
 The maximum can be configured from one to three passes; two means at most one
-automatic rewrite, keeping latency and token use predictable.
+automatic rewrite, keeping latency and token use predictable. Measured on a
+weak model, three passes produced *worse* output than two — the extra rewrite
+churns and regresses — so raise it only if your model demonstrably benefits.
 
-Hosted LLMs receive candidate profile evidence and job text during drafting,
-and matched email content during email classification.
+### Model fallback chain
+
+`LLM_MODEL` accepts an ordered, comma-separated preference list:
+
+```
+LLM_MODEL=gemini-3.6-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-3.1-flash-lite
+```
+
+Hosted free tiers meter the strongest models hardest — some allow as few as
+**20 requests per day**, which a single drafting run can exhaust on its own. The
+client tells the two kinds of 429 apart:
+
+- **per-minute limit** → waits out the provider's suggested delay and retries
+  the same model, since that quota does clear
+- **per-day quota** → abandons that model for the rest of the session and
+  continues on the next one, because waiting cannot help
+
+Fallbacks are written to the audit log (`LLM fallback: A → B (daily quota
+exhausted)`), and preflight walks the chain too, so a first choice that is out
+of quota or not served by the endpoint no longer takes down startup. A single
+value still works and simply means "no fallback".
+
+Hosted LLMs receive candidate profile evidence and job text during drafting and
+explicit interview coaching, and matched email content during email classification.
 For a non-local `LLM_BASE_URL`, startup therefore requires an explicit
 `REMOTE_LLM_PII_ACK=1`; local Ollama/LM Studio endpoints need no acknowledgement.
 
@@ -172,7 +227,7 @@ For a non-local `LLM_BASE_URL`, startup therefore requires an explicit
 
 ```bash
 cd ../server-profile
-uv venv --python 3.12 && uv pip install -r requirements.txt   # once
+uv venv --python 3.12 && uv pip install -r requirements.lock  # once
 uv run python kb.py                  # once, embeds data/profile.json (needs Ollama on :11434)
 uv run python profile_server.py     # serves streamable HTTP at http://127.0.0.1:8001/mcp
 ```
@@ -208,12 +263,30 @@ uv run python -m web.server          # → http://127.0.0.1:8765
 The GUI guides the flow so nothing runs out of order: paste a URL → watch the
 live pipeline stages → the finished draft parks as **Pending review**. The queue
 lists jobs by **position · company · status** (not the raw URL), and each has a
-🗑 **delete**. The builder fetches the real `cv://guidelines` resource and follows
-it, then the output is split into a **separate résumé and cover letter** — you
-review each on its own and expand each automated review pass. The final audit
-shows its quality score and confidence. When it does not clear the configured
-gate, **Approve is unavailable** and the UI directs you to request changes or
-reject the draft. Otherwise, click:
+🗑 **delete**. The builder emits structured content, which is rendered into a
+**separate résumé and cover letter** — you review each on its own and expand each
+automated review pass.
+
+Above the résumé sit the **measured** results, kept visually distinct from the
+reviewer's opinion because they were computed rather than asserted: the **ATS
+match rate** against its target, the estimated **page count**, and the count of
+**rule violations**. Each document downloads as **.docx** (what employers and
+university career portals actually want) or as **ATS-safe plain text** for paste-in
+application forms. Both are re-rendered from the stored spec at download time, so
+changing a style setting updates every existing entry without re-running the model.
+
+The ATS gate clears on the configured raw match target **or** when every posting
+term with strong/partial profile support appears verbatim. Unsupported job terms
+remain visible gaps instead of forcing fabricated claims. If the first résumé is
+over budget, ApplyAgent removes the least relevant complete bullets
+deterministically, preserving ATS-bearing evidence first and showing the count.
+
+When a draft still does not clear the configured gate, the UI offers three
+recovery paths: request an agent revision; **Edit content directly** (save the
+structured spec and recompute every check); or, when the only remaining failures
+are ATS/reviewer judgement, record a deliberate **human override**. Override can
+never bypass provenance, deterministic validation, or page overflow, and any
+later document edit clears it. Otherwise, click:
 
 - **Approve** → **Ready to submit**. Two **PDF** buttons — **CV (PDF)** and
   **Cover letter (PDF)** — each a distinct document whose print layout honours the
@@ -288,6 +361,32 @@ The action itself is bounded (a forward-only tracker *status*, logged with
 the safety net for the rest. Auto-updating from email never submits, sends, or
 deletes anything.
 
+### ◎ Career Intelligence
+
+The header view turns current tracker history into a personalized, role-filtered
+skill-demand model. It shows analyzed/pending/stale totals, top evidenced
+strengths, recurring gaps (only after a partial/not-evidenced skill appears in
+at least two applications), all tracked skills, contributing applications and
+source excerpts, and one deterministic highest-return focus. Deleting an entry
+removes its contribution because aggregation is calculated from current entries.
+
+Every application detail—flagged, shortlisted, drafted, submitted, or outcome—
+shows **Skill Intelligence** before documents: Strong evidence, Partial evidence,
+Not evidenced, and Unknown counts; required/preferred and technical/behavioral
+badges plus skill type and source section; bounded source/evidence explanations;
+and same-role occurrence context. Company products and contextual keywords are
+never strengths or gaps. Skill staleness is independent of draft `needs_update`:
+a profile-version or extractor-schema mismatch shows a warning. Schema-v1 results
+are hidden and excluded from aggregation until explicit v2 re-analysis. Current v2
+requirements are preserved when only profile evidence changes. **Analyze existing applications** is an explicit,
+bounded backfill that reuses stored job text before refetching and isolates failures.
+
+**Prepare for interview** makes one no-tools LLM call, then caches the sanitized
+brief with profile/schema/prompt versions. It uses only supplied evidence and
+tracker counts, distinguishes “Not evidenced” from lack of possession, identifies
+claims to avoid, and never predicts an offer. A failed generation preserves the
+previous cache; stale versions remain visibly stale until explicitly regenerated.
+
 **👤 My profile** (header button) is the structured intake form: personal details
 (name + email required), interests & hobbies (they give cover letters
 personality), skills, and add/remove cards for experience, education, and
@@ -311,7 +410,11 @@ Endpoints: `POST /api/apply`, `POST /api/screen`, `POST /api/entries/{id}/draft`
 `POST /api/email/dismiss/{message_id}`; `DELETE /api/entries/{id}`;
 `GET …/{id}/print/{resume|cover_letter}` (printable → browser Save-as-PDF);
 `GET/PUT /api/profile` (the profile editor, routed through the profile agent —
-a successful save also flags existing drafts stale).
+a successful save also flags existing drafts stale); Career Intelligence adds
+`GET /api/career-intelligence`, `POST /api/career-intelligence/backfill`,
+`GET /api/entries/{id}/skill-intelligence`, `POST …/skill-intelligence/refresh`,
+and `POST /api/entries/{id}/interview-prep`. Human document recovery adds
+`POST /api/entries/{id}/documents` and `POST /api/entries/{id}/approve-override`.
 
 Both the CLI startup and the web startup **preflight** the LLM endpoint and every
 enabled MCP server with a live check (not a cached tool list). The CLI fails with
@@ -323,10 +426,12 @@ in a disabled setup state and displays the concrete redacted diagnosis.
 The regression suite is split across the same dependency boundary as the
 runtime servers:
 
-Current baseline: **58 passing tests** (52 client/jobs/tracker/web unit tests +
-2 real-transport MCP integration tests + 4 profile scoring tests),
-plus in-app browser verification of degraded startup, the principal ready-state
-UX paths, and blocked-vs-cleared review-gate states against local mock APIs.
+Current baseline: **202 passing tests** (88 hardening + 82 deterministic-document +
+3 real-transport MCP integration + 21 profile/scoring + 8 UI contract tests), plus
+in-app browser verification of degraded startup and deterministic ready-state fixtures:
+Career overview/filter/drilldown, hostile requirement escaping, stale refresh,
+cached/regenerated preparation, backfill, mobile stacking, dashboard, email, profile,
+direct document editing, and bounded human override.
 
 ```bash
 # client + jobs + tracker + web security/state tests
@@ -337,6 +442,9 @@ applyagent-client/.venv/bin/python -m unittest discover -s tests -p 'test_mcp_in
 
 # profile parsing/scoring tests
 server-profile/.venv/bin/python -m unittest discover -s tests -p 'test_profile_scoring.py' -v
+
+# deterministic browser fixture (does not read/write real profile or tracker data)
+python3 scripts/browser_fixture_server.py  # http://127.0.0.1:8877
 ```
 
 ## Registry format (`mcp_servers.json`)
@@ -368,7 +476,7 @@ the stub with zero client changes** — same tool names, same namespace.
 | Prefix (raw tool name)                                   | Policy               |
 | -------------------------------------------------------- | -------------------- |
 | `create_`, `update_`, `delete_`, `mark_`                 | **write → human y/N** |
-| `fetch_`, `score_`, `query_`, `get_`, `list_`, `read_`   | read → auto-allowed  |
+| `fetch_`, `score_`, `query_`, `assess_`, `get_`, `list_`, `read_` | read → auto-allowed |
 | any other prefix                                          | **denied by default** |
 
 **Bulk operations** (`/screen`, `/refresh all`) would be unusable with a y/N
@@ -386,7 +494,8 @@ client never submits an application for you.
 ## Audit log
 
 Every tool call and result is written to `applyagent.log` **and** the console,
-with candidate PII (profile evidence, drafted documents, raw job text) redacted
+with candidate PII (profile evidence, skill observations, interview coaching,
+drafted documents, raw job text) redacted
 and long strings truncated. Fit scores are preserved so the gate decision stays
 auditable.
 
@@ -394,7 +503,7 @@ auditable.
 
 ```
 server-profile/        # profile server (HTTP :8001): structured profile + KB + scoring + prompts
-  profile_server.py    #   get/update_profile, query_profile, score_job_fit, cv://guidelines
+  profile_server.py    #   profile CRUD/query/scoring + assess_skill_requirements + cv://guidelines
   kb.py                #   profile.json load/validate, chunking, Ollama embeddings, derived ATS meta
   data/profile.json    #   THE profile document (seeded with the fictional Alex Chen)
 server-jobs/
@@ -408,15 +517,19 @@ applyagent-client/
     mcp_manager.py     # connect (http+stdio), namespace tools, route calls, fetch prompts/resources
     llm.py             # OpenAI-compatible chat + auto tool-calling loop
     agents.py          # Agent = role instruction + tool allow-list (enforced)
-    orchestrator.py    # the workflow: fetch → score → GATE → draft → review → approve → record
+    job_intelligence.py # job-body isolation + typed/source-grounded ATS requirements
+    orchestrator.py    # apply/review + shared ATS/Career extraction/assessment/backfill/coaching
     approvals.py       # read/write policy + console y/N
     logging_conf.py    # structured, PII-redacted audit log (file + console)
     cli.py             # REPL + startup preflight
   servers/
-    tracker_stub.py    # tracker stub (FastMCP over stdio, JSON-backed)
+    tracker_stub.py    # tracker state + skill analyses/patterns/prep cache (FastMCP, JSON-backed)
   web/                 # optional GUI (additive) — reuses everything in app/
-    server.py          # FastAPI: apply+revise runs, entries, approve/reject/delete, print, profile API
-    static/index.html  # single-file UI (guided flow, document preview, PDF, profile editor)
+    server.py          # FastAPI: workflow, Career Intelligence, entry, print, profile APIs
+    static/index.html  # single-file UI incl. Career/Skill Intelligence (no framework)
+  docs/
+    ATS_INTELLIGENCE_DESIGN.md  # ATS research, root-cause analysis, schema, scoring
+    WEB_UI_DESIGN.md            # web workspace destinations, design system, invariants
 ```
 
 ## Boundaries
