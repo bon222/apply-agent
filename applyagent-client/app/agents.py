@@ -52,13 +52,20 @@ class Agent:
         """Deterministic, orchestrator-driven tool call (still guarded + logged)."""
         return await self._execute(namespaced, args, summary=summary)
 
-    async def run(self, task: str) -> str:
-        """LLM reasoning step restricted to this agent's tools (auto tool-loop)."""
+    async def run(self, task: str, max_turns: int = 8) -> str:
+        """LLM reasoning step restricted to this agent's tools (auto tool-loop).
+
+        `max_turns` bounds the tool loop. Capable models will happily spend the
+        full budget re-deriving context they were already given, which costs a
+        round-trip each and, on a metered endpoint, quickly runs into rate
+        limits — so callers that supply the evidence up front should lower it.
+        """
         messages = [
             {"role": "system", "content": self.instruction},
             {"role": "user", "content": task},
         ]
-        return await self.llm.chat_with_tools(messages, self._visible_tools(), self._execute)
+        return await self.llm.chat_with_tools(
+            messages, self._visible_tools(), self._execute, max_turns=max_turns)
 
     def spawn(self, name: str) -> "Agent":
         """A fresh SUB-AGENT with this agent's role and allow-list but no shared
@@ -89,6 +96,7 @@ AGENT_SPECS = {
         "jobs_fetch_job_posting",
         "profile_score_job_fit",
         "profile_query_profile",
+        "profile_assess_skill_requirements",
     ]),
     "reviewer": ("reviewer_agent.md", ["profile_query_profile"]),
     "profile": ("profile_agent.md", [

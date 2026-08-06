@@ -21,7 +21,11 @@ PII_KEYS = {
     "skills", "interests",
     # inbox data is personal correspondence and must never land in the audit log
     "body", "subject", "from_email", "from_name", "from_domain", "to_email",
-    "auth", "note", "edit_notes",
+    "auth", "note", "edit_notes", "override_reason",
+    # Career Intelligence requirements, profile excerpts, and generated coaching.
+    "requirements", "skill_requirements", "skill_analysis", "observations",
+    "raw_requirement", "evidence_excerpt", "assessment_reason",
+    "contributing_applications", "interview_prep", "content",
 }
 _MAX_STR = 160
 

@@ -95,7 +95,8 @@ async def amain() -> int:
 
     logger = AuditLogger(cfg.log_file)
     approvals = ApprovalGate(cfg.write_prefixes, cfg.read_prefixes, cfg.auto_approve)
-    llm = LLMClient(cfg.llm_base_url, cfg.llm_api_key, cfg.llm_model)
+    llm = LLMClient(cfg.llm_base_url, cfg.llm_api_key,
+                    cfg.llm_models or cfg.llm_model, logger=logger)
 
     # --- preflight the LLM endpoint ---
     print(f"Preflight: LLM {cfg.llm_model} @ {cfg.llm_base_url} …", end=" ")

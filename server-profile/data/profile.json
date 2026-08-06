@@ -15,7 +15,8 @@
       "Writing technical blog posts that explain ML concepts from scratch (Tiny Transformer post: 1,200+ reads)",
       "Mentoring students — TA'd two courses at UCSD and currently mentors a junior analyst at Stripe",
       "Competitive programming and Kaggle competitions (top 12% in IEEE-CIS Fraud Detection)"
-    ]
+    ],
+    "address": ""
   },
   "skills": [
     "Python — primary language, used professionally and in all personal projects since 2019",
@@ -74,7 +75,9 @@
         "Owns model monitoring dashboards in Looker; set up automated drift alerts with Evidently AI",
         "Mentors one junior analyst on Python best practices and ML fundamentals",
         "Stack: Python, LightGBM, PyTorch, Kafka, Flink, Spark, Redis, Snowflake, dbt, MLflow, Kubernetes, Docker, Looker"
-      ]
+      ],
+      "category": "full_time",
+      "descriptor": ""
     },
     {
       "title": "Machine Learning Engineer Intern",
@@ -89,7 +92,9 @@
         "Shipped the feature to 5% of Pro users in an A/B test; measured a 14% increase in component reuse rate versus control",
         "Received a return offer; wrote a post-internship technical write-up adopted into the team's onboarding docs",
         "Stack: Python, PyTorch, CLIP, Faiss, FastAPI, Docker, GCP (Vertex AI, GCS), MLflow"
-      ]
+      ],
+      "category": "internship",
+      "descriptor": ""
     },
     {
       "title": "Data Science Intern",
@@ -104,7 +109,9 @@
         "Built a customer health score dashboard in Looker consumed daily by account managers",
         "Presented results to the Data Science Director and Head of Customer Success",
         "Stack: Python, pandas, scikit-learn, XGBoost, Snowflake, dbt, Looker, Airflow"
-      ]
+      ],
+      "category": "internship",
+      "descriptor": ""
     },
     {
       "title": "Software Engineering Intern",
@@ -118,7 +125,9 @@
         "Increased overall backend test coverage from 41% to 67% with pytest",
         "Fixed timezone-handling bugs in the pandas-based data ingestion pipeline",
         "Stack: Python, Flask, pandas, statsmodels, pytest, PostgreSQL, Docker, GitHub Actions"
-      ]
+      ],
+      "category": "internship",
+      "descriptor": ""
     },
     {
       "title": "Undergraduate Research Assistant",
@@ -132,7 +141,9 @@
         "Co-authored a workshop paper accepted at ACL 2023: 'Aspect-Aware Sentiment Fusion for Review Helpfulness Prediction'",
         "Trained and evaluated transformer models on the university GPU cluster (4x A100 nodes); maintained the lab's Weights & Biases experiment tracking",
         "Presented at two UCSD undergraduate research showcases"
-      ]
+      ],
+      "category": "research",
+      "descriptor": ""
     }
   ],
   "education": [
@@ -143,15 +154,9 @@
       "start": "Sep 2020",
       "end": "Jun 2024",
       "grade": "GPA 3.82/4.0, Magna Cum Laude",
-      "details": [
-        "Best Senior Capstone Project (ML track), Jacobs School of Engineering, Jun 2024",
-        "Dean's List 7 of 8 quarters; Provost Honours all four years; Jacobs School Merit Scholarship 2021–2024",
-        "Key coursework: Machine Learning (CSE 151A), Deep Learning (CSE 151B), Recommender Systems (CSE 158), NLP (CSE 190), Databases (CSE 132A), Algorithms (CSE 101), Mathematical Statistics (MATH 181A)",
-        "TA for CSE 151A (Machine Learning) two quarters (~60 students each) and CSE 12 (Data Structures) one quarter (~80 students)",
-        "Vice President, Data Science Student Society (DS3) — grew membership from 120 to 310; organised 5 industry speaker events and 2 workshops per quarter",
-        "Core organiser, Hack at UCSD — 400-person annual hackathon, $18k in sponsor prizes",
-        "1st place, AI/ML track, Hack at UCSD 2022; 3rd place, ACM internal algorithm contest 2022"
-      ]
+      "details": [],
+      "school": "Jacobs School of Engineering",
+      "study_abroad": ""
     }
   ],
   "projects": [
@@ -302,5 +307,87 @@
       ],
       "links": []
     }
-  ]
+  ],
+  "coursework": [
+    "Machine Learning (CSE 151A)",
+    "Deep Learning (CSE 151B)",
+    "Recommender Systems (CSE 158)",
+    "NLP (CSE 190)",
+    "Databases (CSE 132A)",
+    "Algorithms (CSE 101)",
+    "Mathematical Statistics (MATH 181A)"
+  ],
+  "awards": [
+    {
+      "name": "Best Senior Capstone Project (ML track)",
+      "organization": "Jacobs School of Engineering, UCSD",
+      "date": "Jun 2024"
+    },
+    {
+      "name": "Dean's List (7 of 8 quarters)",
+      "organization": "University of California, San Diego",
+      "date": "2020–2024"
+    },
+    {
+      "name": "Provost Honours (all four years)",
+      "organization": "University of California, San Diego",
+      "date": "2020–2024"
+    },
+    {
+      "name": "Jacobs School Merit Scholarship",
+      "organization": "Jacobs School of Engineering, UCSD",
+      "date": "2021–2024"
+    },
+    {
+      "name": "1st place, AI/ML track",
+      "organization": "Hack at UCSD",
+      "date": "2022"
+    },
+    {
+      "name": "3rd place, internal algorithm contest",
+      "organization": "ACM at UCSD",
+      "date": "2022"
+    }
+  ],
+  "activities": [
+    {
+      "title": "Vice President",
+      "organization": "Data Science Student Society (DS3)",
+      "location": "San Diego, CA",
+      "start": "Sep 2022",
+      "end": "Jun 2024",
+      "bullets": [
+        "Grew membership from 120 to 310 students",
+        "Organised 5 industry speaker events and 2 workshops per quarter"
+      ]
+    },
+    {
+      "title": "Core Organiser",
+      "organization": "Hack at UCSD",
+      "location": "San Diego, CA",
+      "start": "Sep 2021",
+      "end": "Jun 2023",
+      "bullets": [
+        "Ran a 400-person annual hackathon with $18k in sponsor prizes"
+      ]
+    },
+    {
+      "title": "Undergraduate Teaching Assistant",
+      "organization": "UCSD Computer Science and Engineering",
+      "location": "San Diego, CA",
+      "start": "Jan 2023",
+      "end": "Jun 2024",
+      "bullets": [
+        "TA'd CSE 151A (Machine Learning) for two quarters, ~60 students each",
+        "TA'd CSE 12 (Data Structures) for one quarter, ~80 students"
+      ]
+    }
+  ],
+  "publications": [
+    "Chen, A. \"Aspect-Aware Review Helpfulness Predictor.\" ACL 2023 Workshop on Document-Grounded Dialogue and Conversational QA, 2023."
+  ],
+  "certifications": [],
+  "languages": [],
+  "memberships": [],
+  "conferences": []
 }

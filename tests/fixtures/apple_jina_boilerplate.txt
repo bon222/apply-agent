@@ -1,0 +1,47 @@
+Title: Software Engineer, Information Systems & Technology - Jobs - Careers at Apple
+
+URL Source: https://jobs.apple.com/en-us/details/example
+
+Markdown Content:
+* [Apple](https://www.apple.com/)
+
+## Shop
+* [Mac](https://www.apple.com/us/shop/goto/buy_mac)
+* [iPad](https://www.apple.com/us/shop/goto/buy_ipad)
+* [iPhone](https://www.apple.com/us/shop/goto/buy_iphone)
+* [Apple Watch](https://www.apple.com/us/shop/goto/buy_watch)
+* [Apple Vision Pro](https://www.apple.com/us/shop/goto/buy_vision)
+* [AirPods](https://www.apple.com/us/shop/goto/airpods/accessories)
+
+## Explore Mac
+* [MacBook Pro](https://www.apple.com/macbook-pro/)
+* [Mac Studio](https://www.apple.com/mac-studio/)
+* [Apple Intelligence and Siri](https://www.apple.com/apple-intelligence/)
+
+# Software Engineer, Information Systems & Technology
+
+## Summary
+Join the team that serves as Apple’s nerve center. We are looking for Java Software
+Engineers who will work closely with Software Engineers, Project and Product
+Managers, Product Designers, and internal and external partners.
+
+## Description
+As a Software Engineer, you will develop, test, document, improve, and maintain code
+mostly in Java. You will take part in planning, design, implementation, and future
+iterations. Attention to detail and excellent communication and collaboration skills
+are crucial.
+
+## Minimum Qualifications
+* B.S. in Computer Science, Computer Engineering, or a related technical field, or equivalent experience.
+* 2+ years proven experience developing software in a professional capacity.
+* 1+ years proven experience implementing cloud-based distributed systems, including familiarity with API implementation (for example REST, RPC, and GraphQL).
+* 1+ years proven experience using relational (Postgres, MySQL) and NoSQL (Cassandra, MongoDB) databases.
+* 1+ years proven experience with Java.
+
+## Preferred Qualifications
+* Experience with Agile software delivery and Git.
+
+Apple is an equal opportunity employer committed to inclusion and diversity.
+
+## Related Jobs
+* Retail Specialist

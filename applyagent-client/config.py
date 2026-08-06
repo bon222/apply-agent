@@ -20,7 +20,9 @@ CLIENT_ROOT = Path(__file__).resolve().parent
 # Writes require a human y/N; reads run automatically. Matched against the *raw*
 # (un-namespaced) tool name, so it works across any server.
 WRITE_PREFIXES: tuple[str, ...] = ("create_", "update_", "delete_", "mark_")
-READ_PREFIXES: tuple[str, ...] = ("fetch_", "score_", "query_", "get_", "list_", "read_")
+READ_PREFIXES: tuple[str, ...] = (
+    "fetch_", "score_", "query_", "assess_", "get_", "list_", "read_",
+)
 
 
 @dataclass
@@ -28,8 +30,11 @@ class Config:
     root: Path
     llm_base_url: str
     llm_api_key: str
-    llm_model: str
+    llm_model: str                       # primary — kept for display and logging
     fit_threshold: float
+    # Ordered model preference chain, primary first. The client abandons a model
+    # once its daily quota is gone and continues with the next.
+    llm_models: tuple[str, ...] = ()
     registry: dict = field(default_factory=dict)
     write_prefixes: tuple[str, ...] = WRITE_PREFIXES
     read_prefixes: tuple[str, ...] = READ_PREFIXES
@@ -43,6 +48,20 @@ class Config:
     max_review_passes: int = 2
     review_quality_threshold: float = 85.0
     review_confidence_threshold: float = 0.70
+    # --- rendered document style -------------------------------------------
+    # Sources disagreed on name size and whether a street address belongs on a
+    # résumé, so the disagreement is a preset rather than a hard-coded answer.
+    # `modern` omits the street address; `yu_careerlink` matches the stricter
+    # university submission standard (20pt name, address required).
+    resume_preset: str = "modern"
+    resume_font: str | None = None
+    resume_body_pt: float | None = None
+    resume_name_pt: float | None = None
+    resume_margin_in: float | None = None
+    resume_max_pages: int | None = None
+    include_street_address: bool | None = None
+    # Whether a draft must hit its ATS keyword target before it can be approved.
+    ats_enforce: bool = True
 
 
 def _load_registry(root: Path) -> dict:
@@ -61,7 +80,13 @@ def load_config() -> Config:
     load_dotenv(CLIENT_ROOT / ".env")
 
     base_url = os.environ.get("LLM_BASE_URL", "").strip()
-    model = os.environ.get("LLM_MODEL", "").strip()
+    # LLM_MODEL accepts an ordered, comma-separated preference chain. Free tiers
+    # meter some models as low as 20 requests per day, so the client abandons a
+    # model once its daily quota is gone and continues on the next one. A single
+    # value still works and simply means "no fallback".
+    models = tuple(m.strip() for m in os.environ.get("LLM_MODEL", "").split(",")
+                   if m.strip())
+    model = models[0] if models else ""
     if not base_url or not model:
         raise RuntimeError(
             "LLM_BASE_URL and LLM_MODEL must be set. Run `cp .env.example .env` "
@@ -74,7 +99,8 @@ def load_config() -> Config:
     if not local_llm and not remote_ack:
         raise RuntimeError(
             "LLM_BASE_URL is remote. Drafting sends candidate profile evidence and "
-            "job text, and email sync sends matched email content, to that provider. "
+            "job text, skill coaching evidence, and email sync sends matched email "
+            "content, to that provider. "
             "Set REMOTE_LLM_PII_ACK=1 only after the user "
             "has explicitly accepted that disclosure, or use a local LLM endpoint."
         )
@@ -107,11 +133,31 @@ def load_config() -> Config:
     if not log_file.is_absolute():
         log_file = CLIENT_ROOT / log_file
 
+    def _optional(name: str, cast):
+        """Style overrides are absent by default so the preset's value wins."""
+        raw = os.environ.get(name, "").strip()
+        if not raw:
+            return None
+        try:
+            return cast(raw)
+        except ValueError as e:
+            raise RuntimeError(f"{name} is not a valid {cast.__name__}: {e}") from e
+
+    def _flag(name: str):
+        raw = os.environ.get(name, "").strip().lower()
+        return None if not raw else raw in ("1", "true", "yes")
+
+    resume_preset = os.environ.get("RESUME_PRESET", "modern").strip().lower() or "modern"
+    resume_max_pages = _optional("RESUME_MAX_PAGES", int)
+    if resume_max_pages is not None and not 1 <= resume_max_pages <= 3:
+        raise RuntimeError("RESUME_MAX_PAGES must be between 1 and 3")
+
     return Config(
         root=CLIENT_ROOT,
         llm_base_url=base_url,
         llm_api_key=os.environ.get("LLM_API_KEY", "").strip() or "not-needed",
         llm_model=model,
+        llm_models=models,
         fit_threshold=threshold,
         registry=_load_registry(CLIENT_ROOT),
         auto_approve=os.environ.get("AUTO_APPROVE", "0").strip().lower() in ("1", "true", "yes"),
@@ -120,4 +166,13 @@ def load_config() -> Config:
         max_review_passes=max_review_passes,
         review_quality_threshold=review_quality_threshold,
         review_confidence_threshold=review_confidence_threshold,
+        resume_preset=resume_preset,
+        resume_font=os.environ.get("RESUME_FONT", "").strip() or None,
+        resume_body_pt=_optional("RESUME_BODY_PT", float),
+        resume_name_pt=_optional("RESUME_NAME_PT", float),
+        resume_margin_in=_optional("RESUME_MARGIN_IN", float),
+        resume_max_pages=resume_max_pages,
+        include_street_address=_flag("INCLUDE_STREET_ADDRESS"),
+        ats_enforce=os.environ.get("ATS_ENFORCE", "1").strip().lower()
+        in ("1", "true", "yes"),
     )

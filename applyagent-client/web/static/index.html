@@ -6,254 +6,525 @@
 <title>ApplyAgent</title>
 <style>
   :root {
-    --bg:#0d1117; --panel:#161b22; --panel2:#1c2430; --border:#2b3443;
-    --text:#e6edf3; --muted:#8b949e; --accent:#1f6feb; --accent2:#388bfd;
-    --green:#2ea043; --amber:#d29922; --red:#da3633; --paper:#f6f8fa;
+    color-scheme: light;
+    --canvas: #f5f7fb;
+    --surface: #ffffff;
+    --surface-subtle: #f8fafc;
+    --surface-strong: #eef1f6;
+    --ink: #172033;
+    --ink-soft: #344054;
+    --muted: #667085;
+    --line: #dfe3eb;
+    --line-strong: #c8cfdb;
+    --primary: #4656d8;
+    --primary-hover: #3544bd;
+    --primary-soft: #eef0ff;
+    --success: #18794e;
+    --success-soft: #ecfdf3;
+    --warning: #946200;
+    --warning-soft: #fff8e6;
+    --danger: #b42318;
+    --danger-soft: #fff1f0;
+    --info: #175cd3;
+    --info-soft: #eff8ff;
+    --paper: #ffffff;
+    --shadow-sm: 0 1px 2px rgba(16, 24, 40, .06);
+    --shadow-lg: 0 18px 42px rgba(16, 24, 40, .14);
+    --radius-sm: 8px;
+    --radius: 12px;
+    --radius-lg: 16px;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
   }
-  * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
-         background:var(--bg); color:var(--text); }
-  header { display:flex; align-items:center; gap:10px; padding:14px 20px;
-           border-bottom:1px solid var(--border); background:var(--panel); }
-  header h1 { font-size:17px; margin:0; font-weight:700; letter-spacing:.2px; }
-  header .sub { color:var(--muted); font-size:12px; }
-  .wrap { display:grid; grid-template-columns:320px 1fr; gap:0; height:calc(100vh - 57px); }
-  .col { overflow-y:auto; }
-  .left { border-right:1px solid var(--border); background:var(--panel); }
-  .right { padding:20px 26px; }
 
-  .apply { padding:16px 18px; border-bottom:1px solid var(--border); }
-  .apply label { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; }
-  .row { display:flex; gap:8px; }
-  input[type=text], textarea {
-    width:100%; background:var(--panel2); border:1px solid var(--border); color:var(--text);
-    border-radius:8px; padding:9px 11px; font-size:13px; font-family:inherit; }
-  input[type=text]:focus, textarea:focus { outline:none; border-color:var(--accent); }
-  button { cursor:pointer; border:0; border-radius:8px; padding:9px 14px; font-weight:600;
-           font-size:13px; background:var(--accent); color:#fff; white-space:nowrap; }
-  button:hover { background:var(--accent2); }
-  button.ghost { background:transparent; border:1px solid var(--border); color:var(--text); }
-  button.ghost:hover { background:var(--panel2); }
-  button.green { background:var(--green); } button.amber { background:var(--amber); color:#111; }
-  button.red { background:var(--red); }
-  button:disabled { opacity:.5; cursor:not-allowed; }
-  a.btn { display:inline-flex; align-items:center; border-radius:8px; padding:9px 14px;
-    font-weight:600; font-size:13px; color:var(--text); border:1px solid var(--border);
-    text-decoration:none; white-space:nowrap; }
-  a.btn:hover { background:var(--panel2); }
+  * { box-sizing: border-box; }
+  html { background: var(--canvas); scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    min-width: 320px;
+    background: var(--canvas);
+    color: var(--ink);
+    font: 14px/1.5 Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, textarea, select { font: inherit; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .56; }
+  a { color: var(--primary); }
+  h1, h2, h3, p { overflow-wrap: anywhere; }
+  h1 { margin: 0; font-size: 28px; line-height: 1.2; letter-spacing: -.025em; }
+  h2 { margin: 28px 0 12px; font-size: 18px; line-height: 1.3; letter-spacing: -.012em; }
+  h3 { margin: 0 0 6px; font-size: 15px; line-height: 1.35; }
+  p { margin: 0 0 12px; }
+  .skip-link {
+    position: fixed; left: 12px; top: 8px; z-index: 100;
+    transform: translateY(-160%); padding: 10px 14px; border-radius: var(--radius-sm);
+    background: var(--ink); color: #fff; font-weight: 700; text-decoration: none;
+  }
+  .skip-link:focus { transform: translateY(0); }
+  :focus-visible { outline: 3px solid rgba(70, 86, 216, .28); outline-offset: 2px; }
+  .topbar {
+    position: sticky; top: 0; z-index: 30; height: 64px;
+    display: flex; align-items: center; gap: 12px;
+    padding: 0 24px; background: rgba(255,255,255,.96);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 208px; }
+  .brand-mark {
+    display: grid; place-items: center; width: 32px; height: 32px;
+    border-radius: 10px; background: var(--primary); color: #fff;
+    font-size: 12px; font-weight: 800; letter-spacing: -.03em;
+  }
+  .brand-name { font-size: 16px; font-weight: 760; letter-spacing: -.02em; }
+  .topbar-note { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .secure-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px;
+    border-radius: 50%; background: var(--success); }
+  .app-shell { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: calc(100vh - 64px); }
+  .app-nav {
+    position: sticky; top: 64px; align-self: start; height: calc(100vh - 64px);
+    display: flex; flex-direction: column; padding: 20px 14px;
+    border-right: 1px solid var(--line); background: var(--surface);
+  }
+  .nav-label {
+    padding: 0 10px 8px; color: var(--muted); font-size: 11px;
+    font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  }
+  .nav-list { display: grid; gap: 3px; }
+  .nav-item {
+    width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px;
+    padding: 9px 11px; border: 0; border-radius: 10px;
+    background: transparent; color: var(--ink-soft); font-weight: 650; text-align: left;
+  }
+  .nav-item:hover { background: var(--surface-subtle); color: var(--ink); }
+  .nav-item[aria-current="page"] { background: var(--primary-soft); color: var(--primary); }
+  .nav-icon { width: 20px; color: currentColor; font-size: 15px; text-align: center; }
+  .nav-footer {
+    margin-top: auto; padding: 14px 10px 2px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 11px; line-height: 1.55;
+  }
+  main { min-width: 0; padding: 30px clamp(20px, 4vw, 48px) 72px; }
+  .workspace { width: min(1120px, 100%); margin: 0 auto; }
+  .page-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 20px; margin-bottom: 24px;
+  }
+  .eyebrow {
+    margin-bottom: 5px; color: var(--primary); font-size: 11px;
+    font-weight: 750; letter-spacing: .09em; text-transform: uppercase;
+  }
+  .page-desc { max-width: 700px; margin: 7px 0 0; color: var(--muted); font-size: 14px; }
+  .page-actions, .actions, .downloads { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .actions { margin: 16px 0 8px; }
+  button, .btn, .doclink {
+    min-height: 42px; display: inline-flex; align-items: center; justify-content: center;
+    gap: 7px; padding: 9px 14px; border: 1px solid transparent;
+    border-radius: var(--radius-sm); background: var(--primary); color: #fff;
+    font-weight: 700; text-decoration: none; white-space: nowrap;
+    transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+  }
+  button:hover, .btn:hover { background: var(--primary-hover); }
+  button.ghost, .btn.ghost, a.btn, .doclink {
+    border-color: var(--line-strong); background: var(--surface); color: var(--ink-soft);
+  }
+  button.ghost:hover, .btn.ghost:hover, a.btn:hover, .doclink:hover {
+    border-color: var(--line-strong); background: var(--surface-subtle); color: var(--ink);
+  }
+  button.green { background: var(--success); }
+  button.amber { border-color: #e8c66a; background: var(--warning-soft); color: #6d4800; }
+  button.amber:hover { background: #ffefbd; }
+  button.red { border-color: #f5b8b3; background: var(--danger-soft); color: var(--danger); }
+  button.red:hover { background: #ffe2df; }
+  .icon-button { width: 42px; padding: 0; }
+  .primary-large { min-height: 46px; padding-inline: 18px; }
+  .panel {
+    border: 1px solid var(--line); border-radius: var(--radius-lg);
+    background: var(--surface); box-shadow: var(--shadow-sm);
+  }
+  .panel-body { padding: 20px; }
+  .panel-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+    padding: 18px 20px; border-bottom: 1px solid var(--line);
+  }
+  .panel-head p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+  .section-stack { display: grid; gap: 16px; }
+  .overview-grid {
+    display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, .65fr); gap: 18px;
+  }
+  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+  .stat {
+    min-width: 0; padding: 16px; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--surface);
+  }
+  .stat .n { font-size: 24px; font-weight: 780; line-height: 1.15; }
+  .stat .l { margin-top: 4px; color: var(--muted); font-size: 12px; }
+  .stat.warn .n { color: var(--warning); }
+  .task-list { display: grid; }
+  .task-row {
+    display: grid; grid-template-columns: 36px minmax(0,1fr) auto; gap: 12px;
+    align-items: center; min-height: 68px; padding: 13px 18px;
+    border-top: 1px solid var(--line);
+  }
+  .task-row:first-child { border-top: 0; }
+  .task-icon {
+    display: grid; place-items: center; width: 34px; height: 34px;
+    border-radius: 10px; background: var(--surface-strong); color: var(--ink-soft);
+    font-weight: 800;
+  }
+  .task-icon.warn { background: var(--warning-soft); color: var(--warning); }
+  .task-icon.info { background: var(--info-soft); color: var(--info); }
+  .task-title { font-weight: 720; }
+  .task-meta { color: var(--muted); font-size: 12px; }
+  .recent-list { display: grid; }
+  .app-row {
+    width: 100%; min-height: 68px; display: grid;
+    grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: center;
+    padding: 14px 18px; border: 0; border-top: 1px solid var(--line);
+    border-radius: 0; background: transparent; color: var(--ink); text-align: left;
+    white-space: normal;
+  }
+  .app-row:first-child { border-top: 0; }
+  .app-row:hover { background: var(--surface-subtle); }
+  .app-title { font-weight: 720; }
+  .app-company, .muted, .co, .counts, .pf-hint { color: var(--muted); }
+  .app-company, .counts, .pf-hint { font-size: 12px; }
+  .app-meta { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-top: 6px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    min-height: 24px; padding: 2px 8px; border: 1px solid var(--line);
+    border-radius: 999px; background: var(--surface-subtle); color: var(--ink-soft);
+    font-size: 11px; font-weight: 750; white-space: nowrap;
+  }
+  .b-ready_to_submit, .b-offer { border-color: #a6e1c3; background: var(--success-soft); color: var(--success); }
+  .b-pending_review, .b-stale { border-color: #eed28b; background: var(--warning-soft); color: #795400; }
+  .b-submitted, .b-interviewing { border-color: #b9d6fa; background: var(--info-soft); color: var(--info); }
+  .b-flagged, .b-declined { border-color: #f4beb8; background: var(--danger-soft); color: var(--danger); }
+  .b-shortlisted { border-color: #d0c5fb; background: #f4f0ff; color: #6941c6; }
+  .b-rejected, .b-ghosted, .b-recorded { color: var(--muted); }
+  .form-card { max-width: 760px; }
+  .form-card .panel-body { padding: 24px; }
+  .field { margin-bottom: 16px; }
+  label, .field-label {
+    display: block; margin-bottom: 6px; color: var(--ink-soft);
+    font-size: 13px; font-weight: 680;
+  }
+  .req { color: var(--danger); }
+  input[type="text"], input[type="url"], input[type="email"], input[type="number"], textarea, select {
+    width: 100%; min-height: 44px; padding: 10px 12px;
+    border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+    background: var(--surface); color: var(--ink);
+  }
+  textarea { min-height: 88px; resize: vertical; }
+  input:focus, textarea:focus, select:focus {
+    border-color: var(--primary); outline: 3px solid rgba(70, 86, 216, .13); outline-offset: 0;
+  }
+  .field-help { margin-top: 6px; color: var(--muted); font-size: 12px; }
+  .form-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 18px; }
+  .progress {
+    display: none; margin-top: 16px; padding: 16px;
+    border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-subtle);
+    color: var(--muted); font-size: 13px;
+  }
+  .progress.show { display: block; }
+  .stages { display: grid; gap: 7px; list-style: none; padding: 0; margin: 12px 0 0; }
+  .stages li { position: relative; min-height: 22px; padding-left: 28px; color: var(--muted); }
+  .stages li::before {
+    content: ""; position: absolute; left: 2px; top: 4px; width: 12px; height: 12px;
+    border: 2px solid var(--line-strong); border-radius: 50%; background: var(--surface);
+  }
+  .stages li.done { color: var(--ink-soft); }
+  .stages li.done::before {
+    content: "✓"; display: grid; place-items: center; top: 1px; width: 18px; height: 18px;
+    border: 0; background: var(--success); color: #fff; font-size: 11px; font-weight: 800;
+  }
+  .stages li.active { color: var(--ink); font-weight: 700; }
+  .stages li.active::before { border-color: var(--primary); border-top-color: transparent; animation: spin .9s linear infinite; }
+  .operation-region {
+    width: min(1120px, 100%); margin: 0 auto 18px; padding: 12px 16px;
+    border: 1px solid #b9d6fa; border-radius: var(--radius);
+    background: var(--info-soft); color: #184b87;
+  }
+  .operation-region[hidden] { display: none; }
+  .operation-title { font-weight: 750; }
+  .operation-detail { margin-top: 2px; font-size: 12px; }
+  .operation-region.error { border-color: #f4beb8; background: var(--danger-soft); color: var(--danger); }
+  .operation-region.success { border-color: #a6e1c3; background: var(--success-soft); color: var(--success); }
+  .result-list { display: grid; gap: 8px; margin-top: 12px; }
+  .result-row {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px;
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+  .notice, .guide {
+    margin: 14px 0; padding: 13px 15px; border: 1px solid #b9d6fa;
+    border-left: 4px solid var(--info); border-radius: var(--radius); background: var(--info-soft);
+    color: #184b87;
+  }
+  .notice.warn, .guide.warn {
+    border-color: #eed28b; border-left-color: var(--warning); background: var(--warning-soft); color: #684800;
+  }
+  .notice.danger { border-color: #f4beb8; border-left-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+  .empty {
+    padding: 52px 22px; border: 1px dashed var(--line-strong); border-radius: var(--radius-lg);
+    background: var(--surface); color: var(--muted); text-align: center;
+  }
+  .empty h2 { margin-top: 0; color: var(--ink); }
+  .detail-head {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    gap: 20px; flex-wrap: wrap; margin-bottom: 10px;
+  }
+  .detail-head .title { font-size: 26px; font-weight: 780; line-height: 1.2; letter-spacing: -.025em; }
+  .detail-head .co { margin-top: 4px; font-size: 14px; }
+  .score { font-size: 28px; font-weight: 790; line-height: 1.1; }
+  .detail-layout { display: grid; grid-template-columns: minmax(0,1fr) 260px; gap: 18px; align-items: start; }
+  .detail-main, .detail-side { min-width: 0; }
+  .detail-side { position: sticky; top: 86px; }
+  details {
+    margin: 14px 0; border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--surface);
+  }
+  details summary {
+    min-height: 44px; padding: 11px 14px; cursor: pointer;
+    color: var(--ink-soft); font-weight: 720;
+  }
+  details .body { padding: 0 15px 14px; }
+  .review-body { font-size: 13px; }
+  .review-body table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .review-body th, .review-body td { padding: 6px 8px; border: 1px solid var(--line); text-align: left; }
+  .metrics { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 8px; }
+  .metric {
+    display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+    color: var(--ink-soft); font-size: 12px; font-weight: 680;
+  }
+  .metric.ok { border-color: #a6e1c3; background: var(--success-soft); color: var(--success); }
+  .metric.warn { border-color: #eed28b; background: var(--warning-soft); color: #795400; }
+  .metric-sub { color: currentColor; font-weight: 500; opacity: .75; }
+  .downloads { margin: 10px 0; }
+  .downloads .doclink { min-height: 38px; padding: 7px 10px; font-size: 12px; }
+  .paper-label {
+    margin: 24px 0 8px; color: var(--muted); font-size: 11px;
+    font-weight: 750; letter-spacing: .08em; text-transform: uppercase;
+  }
+  .paper-note { font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .page-scroll {
+    overflow-x: auto; padding: 12px; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--surface-strong);
+  }
+  .paper {
+    margin-top: 8px; padding: 34px 40px; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--paper); color: #1a1a1a; box-shadow: var(--shadow-lg);
+  }
+  .paper.cv { font: 14px/1.4 Calibri, Candara, "Segoe UI", Arial, sans-serif; }
+  .paper.cv h1 { margin: 0 0 3px; font-size: 20px; text-align: center; text-transform: uppercase; }
+  .paper.cv h1 + p { margin: 0 0 10px; text-align: center; }
+  .paper.cv h2 { margin: 16px 0 7px; padding-bottom: 3px; border-bottom: 2px solid #333; font-size: 15px; text-transform: uppercase; }
+  .paper.letter { font: 15px/1.65 Georgia, "Times New Roman", serif; }
+  .paper.letter p { margin: 0 0 12px; }
+  .timeline { list-style: none; margin: 0; padding: 0 18px 14px; }
+  .timeline li { position: relative; padding: 2px 0 14px 16px; border-left: 2px solid var(--line); }
+  .timeline li::before { content: ""; position: absolute; left: -5px; top: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--primary); }
+  .timeline .when { color: var(--muted); font-size: 11px; }
+  .toolbar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 14px; padding: 12px; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--surface);
+  }
+  .toolbar .search { min-width: 220px; flex: 1; }
+  .dash-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { min-height: 36px; padding: 6px 10px; border-color: var(--line); background: var(--surface); color: var(--muted); font-size: 12px; }
+  .chip.on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+  .tbl-wrap { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+  table.dash { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.dash th { padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--surface-subtle); color: var(--muted); text-align: left; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+  table.dash th .sort-button { min-height: 32px; padding: 2px 0; border: 0; background: transparent; color: inherit; font-size: inherit; text-transform: inherit; }
+  table.dash th .sort-button:hover { color: var(--ink); background: transparent; }
+  table.dash td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table.dash tr:last-child td { border-bottom: 0; }
+  table.dash tbody tr:hover { background: var(--surface-subtle); }
+  table.dash .role-button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--ink); font-weight: 720; text-align: left; white-space: normal; }
+  table.dash .role-button:hover { color: var(--primary); background: transparent; }
+  table.dash .doclink { min-height: 32px; padding: 4px 7px; margin: 2px; }
+  table.dash select { min-width: 138px; min-height: 38px; padding: 6px 8px; }
+  .dash-empty { padding: 34px; color: var(--muted); text-align: center; }
+  .sugg-panel { display: grid; gap: 10px; margin-bottom: 16px; }
+  .sugg {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px;
+    padding: 13px 15px; border: 1px solid #b9d6fa; border-left: 4px solid var(--info);
+    border-radius: var(--radius); background: var(--info-soft);
+  }
+  .sugg.warn { border-color: #eed28b; border-left-color: var(--warning); background: var(--warning-soft); }
+  .sugg .muted { color: var(--muted); font-size: 12px; }
+  .sugg .acts { display: flex; gap: 8px; align-items: center; }
+  .applied-note { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--success-soft); color: var(--success); font-size: 12px; font-weight: 700; }
+  .dash-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 16px; }
+  .career-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin: 12px 0; }
+  .intel-card { padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  .focus-card { border-left: 4px solid var(--warning); background: var(--warning-soft); }
+  .state-grid { display: grid; grid-template-columns: repeat(4, minmax(90px,1fr)); gap: 8px; margin: 12px 0; }
+  .state-box { padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); text-align: center; }
+  .state-box .n { font-size: 20px; font-weight: 780; }
+  .state-box .l { color: var(--muted); font-size: 11px; }
+  .skill-row { padding: 12px 0; border-top: 1px solid var(--line); }
+  .skill-row:first-child { border-top: 0; }
+  .skill-head { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  .skill-title { margin-right: auto; font-weight: 730; }
+  .mini-badge { padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 10px; }
+  .ev-strong { color: var(--success); } .ev-partial { color: var(--warning); }
+  .ev-not_evidenced { color: var(--danger); } .ev-unknown { color: var(--muted); }
+  .skill-more { margin: 6px 0 0; border: 0; background: transparent; }
+  .skill-more summary { min-height: 36px; padding: 6px 0; color: var(--primary); font-size: 12px; }
+  .skill-more .body { padding: 3px 0 0; color: var(--muted); font-size: 12px; }
+  .prep-brief { margin-top: 12px; padding: 22px 26px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-subtle); color: var(--ink); }
+  .prep-brief h1, .prep-brief h2 { margin: 14px 0 5px; font-size: 16px; }
+  .career-select { width: auto; min-width: 220px; }
+  .pf h2 { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .pf-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+  .pf .field { margin-bottom: 2px; }
+  .pf-card { margin-bottom: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  .pf-card-head { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+  .pf-card .rm { min-height: 36px; padding: 5px 9px; }
+  .pf-save { position: sticky; bottom: 12px; z-index: 4; display: flex; gap: 12px; align-items: center; margin-top: 20px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255,255,255,.96); box-shadow: var(--shadow-lg); }
+  .setup-error { max-width: 780px; margin: 16px auto; padding: 16px; border: 1px solid #eed28b; border-radius: var(--radius); background: var(--warning-soft); color: #684800; text-align: left; white-space: pre-wrap; }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 80; max-width: min(420px, calc(100vw - 32px));
+    padding: 11px 15px; border: 1px solid #9fdbbd; border-radius: var(--radius);
+    background: var(--success-soft); color: var(--success); box-shadow: var(--shadow-lg);
+    font-weight: 680; opacity: 0; transform: translateY(10px); pointer-events: none;
+    transition: opacity .15s ease, transform .15s ease;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.err { border-color: #f4beb8; background: var(--danger-soft); color: var(--danger); }
+  dialog {
+    width: min(460px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line);
+    border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lg);
+  }
+  dialog::backdrop { background: rgba(15, 23, 42, .46); }
+  .dialog-body { padding: 22px; }
+  .dialog-body h2 { margin: 0 0 8px; }
+  .dialog-body p { color: var(--muted); white-space: pre-line; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--surface-subtle); }
+  .mobile-only { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
 
-  .progress { font-size:12px; color:var(--muted); display:none; }
-  .progress.show { display:block; margin-top:12px; }
-  .stages { list-style:none; padding:0; margin:8px 0 0; }
-  .stages li { padding:3px 0 3px 22px; position:relative; color:var(--muted); }
-  .stages li.done::before { content:"✓"; color:var(--green); position:absolute; left:2px; }
-  .stages li.active { color:var(--text); }
-  .stages li.active::before { content:"◌"; color:var(--accent2); position:absolute; left:2px;
-    animation:spin 1.4s linear infinite; display:inline-block; }
-  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (max-width: 900px) {
+    .overview-grid, .detail-layout { grid-template-columns: 1fr; }
+    .detail-side { position: static; }
+    .stat-grid { grid-template-columns: repeat(2, 1fr); }
+    .dash-stats { grid-template-columns: repeat(3, 1fr); }
+  }
 
-  .list-head { display:flex; justify-content:space-between; align-items:center;
-    padding:12px 18px 8px; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.5px; }
-  .list-tools { display:flex; align-items:center; gap:6px; }
-  .list-tools input { width:116px; padding:5px 8px; font-size:11px; text-transform:none; }
-  .entry { padding:11px 18px; border-bottom:1px solid var(--border); cursor:pointer; }
-  .entry:hover { background:var(--panel2); }
-  .entry:hover .del { opacity:1; }
-  .entry.sel { background:var(--panel2); box-shadow:inset 3px 0 0 var(--accent); }
-  .entry-top { display:flex; justify-content:space-between; align-items:flex-start; gap:6px; }
-  .entry .pos { font-size:13.5px; font-weight:600; line-height:1.3; }
-  .entry .co { font-size:12.5px; color:var(--muted); margin:2px 0 6px; }
-  .entry .meta { display:flex; gap:8px; align-items:center; font-size:12px; color:var(--muted); }
-  .del { background:none; border:0; padding:2px 4px; font-size:14px; opacity:0; transition:opacity .15s;
-    color:var(--muted); border-radius:6px; }
-  .del:hover { background:#3d1516; color:#f85149; }
+  @media (max-width: 700px) {
+    .topbar { height: 56px; padding: 0 16px; }
+    .brand { min-width: 0; }
+    .topbar-note { display: none; }
+    .app-shell { display: block; min-height: calc(100vh - 56px); }
+    .app-nav {
+      position: sticky; top: 56px; z-index: 25; width: 100%; height: auto;
+      display: block; overflow-x: auto; padding: 8px 12px;
+      border-right: 0; border-bottom: 1px solid var(--line);
+    }
+    .nav-label, .nav-footer { display: none; }
+    .nav-list { display: flex; width: max-content; gap: 4px; }
+    .nav-item { width: auto; min-height: 42px; padding: 8px 11px; }
+    .nav-icon { display: none; }
+    main { padding: 22px 14px 56px; }
+    .page-head { display: block; margin-bottom: 18px; }
+    .page-actions { margin-top: 14px; }
+    h1 { font-size: 24px; }
+    .form-card .panel-body { padding: 18px; }
+    .overview-grid, .career-grid, .pf-grid { grid-template-columns: 1fr; }
+    .state-grid { grid-template-columns: repeat(2, 1fr); }
+    .task-row { grid-template-columns: 34px minmax(0,1fr); }
+    .task-row > :last-child { grid-column: 2; justify-self: start; }
+    .dash-stats { grid-template-columns: repeat(2, 1fr); }
+    .toolbar { align-items: stretch; }
+    .toolbar .search { min-width: 100%; }
+    .tbl-wrap { overflow: visible; border: 0; background: transparent; }
+    table.dash, table.dash thead, table.dash tbody, table.dash tr, table.dash td { display: block; width: 100%; }
+    table.dash thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    table.dash tbody { display: grid; gap: 12px; }
+    table.dash tr { padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); }
+    table.dash td { display: grid; grid-template-columns: 84px minmax(0,1fr); gap: 10px; align-items: center; min-height: 38px; padding: 5px 0; border: 0; }
+    table.dash td::before { content: attr(data-label); color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+    table.dash td:first-child { display: block; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+    table.dash td:first-child::before { display: none; }
+    .sugg { grid-template-columns: 1fr; }
+    .sugg .acts { justify-content: flex-start; }
+    .paper { padding: 24px 20px; }
+    .pf-save { align-items: flex-start; flex-direction: column; }
+    .mobile-only { display: initial; }
+    .toast { right: 16px; bottom: 16px; left: 16px; max-width: none; }
+  }
 
-  .badge { font-size:11px; font-weight:700; padding:2px 8px; border-radius:20px; white-space:nowrap; }
-  .b-pending_review { background:#3b2f00; color:#e3b341; }
-  .b-ready_to_submit { background:#03361a; color:#3fb950; }
-  .b-flagged { background:#3d1516; color:#f85149; }
-  .b-rejected { background:#30363d; color:#8b949e; }
-  .b-submitted { background:#0d2a4d; color:#58a6ff; }
-  .b-shortlisted { background:#2a1a47; color:#bc8cff; }
-  .b-interviewing { background:#0d2a4d; color:#58a6ff; }
-  .b-offer { background:#03361a; color:#3fb950; }
-  .b-declined { background:#3d1516; color:#f85149; }
-  .b-ghosted { background:#30363d; color:#8b949e; }
-  .b-stale { background:#3b2f00; color:#e3b341; border:1px dashed #e3b341; }
+  @media (max-width: 420px) {
+    .stat-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .page-actions, .actions, .form-actions { align-items: stretch; flex-direction: column; }
+    .page-actions > *, .actions > *, .form-actions > * { width: 100%; }
+    .career-select { width: 100%; min-width: 0; }
+    .dialog-actions { flex-direction: column-reverse; }
+    .dialog-actions button { width: 100%; }
+  }
 
-  .stale-banner { margin:10px 18px 4px; padding:9px 12px; border:1px solid var(--amber);
-    border-radius:8px; background:#2a2300; color:#e3b341; font-size:12.5px;
-    display:flex; justify-content:space-between; align-items:center; gap:8px; }
-  .screen-box { padding:12px 18px 16px; border-bottom:1px solid var(--border); }
-  .screen-box summary { cursor:pointer; font-size:12px; color:var(--muted); user-select:none; }
-  .screen-box textarea { margin-top:10px; }
-  .screen-box .hint { font-size:11.5px; color:var(--muted); margin:6px 0 8px; }
-
-  .empty { color:var(--muted); padding:40px 20px; text-align:center; }
-  .detail-head { display:flex; justify-content:space-between; align-items:flex-start; gap:14px;
-    flex-wrap:wrap; margin-bottom:8px; }
-  .detail-head .title { font-size:20px; font-weight:700; }
-  .detail-head .co { color:var(--muted); font-size:14px; margin-top:2px; }
-  .detail-head a { color:var(--accent2); font-size:12px; word-break:break-all; }
-  .score { font-size:26px; font-weight:800; }
-  .guide { background:var(--panel2); border:1px solid var(--border); border-left:3px solid var(--accent);
-    border-radius:8px; padding:11px 14px; margin:12px 0; font-size:13px; color:var(--text); }
-  .guide.warn { border-left-color:var(--amber); }
-  .actions { display:flex; gap:8px; flex-wrap:wrap; margin:14px 0 8px; }
-
-  details { border:1px solid var(--border); border-radius:8px; margin:14px 0; background:var(--panel); }
-  details summary { cursor:pointer; padding:10px 14px; font-weight:600; user-select:none; }
-  details .body { padding:0 16px 12px; }
-  .review-body { font-size:13px; }
-  .review-body table { border-collapse:collapse; width:100%; font-size:12px; }
-  .review-body th, .review-body td { border:1px solid var(--border); padding:5px 8px; text-align:left; }
-
-  .paper { background:var(--paper); color:#1a1a1a; border-radius:10px; padding:34px 40px;
-    margin-top:8px; box-shadow:0 4px 20px rgba(0,0,0,.4); }
-  .paper h3 { margin:.7em 0 .2em; }
-  .paper hr { border:none; border-top:1px solid #d0d7de; margin:1.2em 0; }
-  .paper a { color:#0969da; }
-  /* CV preview mirrors the print/PDF ruleset: Calibri, centred all-caps name, ruled headers */
-  .paper.cv { font:14px/1.4 Calibri,Candara,"Segoe UI",Optima,Arial,sans-serif; }
-  .paper.cv h1 { font-size:20px; font-weight:700; text-transform:uppercase; text-align:center;
-    letter-spacing:.5px; margin:0 0 3px; }
-  .paper.cv h1 + p { text-align:center; margin:0 0 10px; }
-  .paper.cv h2 { font-size:15px; font-weight:700; text-transform:uppercase;
-    border-bottom:2px solid #333; padding-bottom:3px; margin:16px 0 7px; }
-  .paper.cv ul { margin:5px 0 5px 18px; } .paper.cv li { margin:2px 0; }
-  /* Cover letter preview: business-letter serif */
-  .paper.letter { font:15px/1.65 Georgia,"Times New Roman",serif; }
-  .paper.letter h1,.paper.letter h2 { font-size:15px; }
-  .paper.letter p { margin:0 0 12px; }
-  .paper-label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.5px; margin:20px 0 0; }
-  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--green);
-    color:#fff; padding:10px 18px; border-radius:8px; font-weight:600; opacity:0; transition:opacity .2s;
-    pointer-events:none; z-index:50; }
-  .toast.show { opacity:1; } .toast.err { background:var(--red); }
-  .timeline { list-style:none; margin:0; padding:0 16px 12px; }
-  .timeline li { border-left:2px solid var(--border); padding:2px 0 12px 13px; position:relative; }
-  .timeline li::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--accent2);
-    position:absolute; left:-5px; top:7px; }
-  .timeline .when { color:var(--muted); font-size:11px; }
-  .setup-error { white-space:pre-wrap; text-align:left; max-width:780px; margin:0 auto;
-    background:var(--panel); border:1px solid var(--amber); border-radius:10px; padding:16px; }
-
-  /* ---- dashboard table ---- */
-  .dash-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
-  .dash-head .title { font-size:20px; font-weight:700; }
-  .dash-filters { display:flex; gap:6px; flex-wrap:wrap; margin-left:auto; }
-  .chip { font-size:12px; padding:4px 10px; border-radius:16px; border:1px solid var(--border);
-    background:var(--panel2); color:var(--muted); cursor:pointer; }
-  .chip.on { background:var(--accent); color:#fff; border-color:var(--accent); }
-  .dash-stats { display:flex; gap:14px; flex-wrap:wrap; margin-bottom:16px; }
-  .stat { background:var(--panel); border:1px solid var(--border); border-radius:10px;
-    padding:10px 16px; min-width:92px; }
-  .stat .n { font-size:22px; font-weight:800; } .stat .l { font-size:11px; color:var(--muted);
-    text-transform:uppercase; letter-spacing:.5px; }
-  .stat.warn .n { color:var(--amber); }
-  .tbl-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
-  table.dash { border-collapse:collapse; width:100%; font-size:13px; min-width:760px; }
-  table.dash th { text-align:left; padding:9px 12px; color:var(--muted); font-size:11px;
-    text-transform:uppercase; letter-spacing:.5px; border-bottom:1px solid var(--border);
-    background:var(--panel); position:sticky; top:0; cursor:pointer; user-select:none; white-space:nowrap; }
-  table.dash td { padding:9px 12px; border-bottom:1px solid var(--border); vertical-align:middle; }
-  table.dash tr:last-child td { border-bottom:0; }
-  table.dash tbody tr:hover { background:var(--panel2); }
-  table.dash .role { font-weight:600; cursor:pointer; }
-  table.dash .co { color:var(--muted); font-size:12px; }
-  table.dash a.joblink { color:var(--accent2); text-decoration:none; }
-  table.dash a.joblink:hover { text-decoration:underline; }
-  table.dash .doclink { color:var(--text); border:1px solid var(--border); border-radius:6px;
-    padding:2px 7px; font-size:11px; text-decoration:none; margin-right:4px; white-space:nowrap; }
-  table.dash .doclink:hover { background:var(--panel2); }
-  table.dash select { background:var(--panel2); color:var(--text); border:1px solid var(--border);
-    border-radius:6px; padding:4px 6px; font-size:12px; font-family:inherit; }
-  .dash-empty { color:var(--muted); padding:30px; text-align:center; }
-  .sugg-panel { margin:14px 0 4px; }
-  .sugg { display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:var(--panel);
-    border:1px solid var(--border); border-left:3px solid var(--accent2); border-radius:8px;
-    padding:9px 12px; margin-bottom:8px; font-size:13px; }
-  .sugg.warn { border-left-color:var(--amber); }
-  .sugg .txt { flex:1; min-width:200px; }
-  .sugg .muted { color:var(--muted); font-size:12px; }
-  .sugg .acts { display:flex; gap:6px; }
-  .sugg button { padding:5px 10px; font-size:12px; }
-  .applied-note { color:var(--green); font-size:12px; margin-bottom:8px; }
-
-  /* ---- profile editor ---- */
-  .pf h2 { font-size:15px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted);
-    border-bottom:1px solid var(--border); padding-bottom:6px; margin:26px 0 12px; display:flex;
-    justify-content:space-between; align-items:center; }
-  .pf h2 button { padding:4px 10px; font-size:12px; }
-  .pf-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; }
-  .pf label { display:block; font-size:11.5px; color:var(--muted); margin:0 0 4px; }
-  .pf label .req { color:var(--red); }
-  .pf .field { margin-bottom:2px; }
-  .pf textarea { resize:vertical; min-height:64px; }
-  .pf-card { background:var(--panel); border:1px solid var(--border); border-radius:10px;
-    padding:14px 16px 12px; margin:0 0 12px; }
-  .pf-card .rm { float:right; background:none; border:0; color:var(--muted); font-size:13px; padding:2px 6px; }
-  .pf-card .rm:hover { color:#f85149; background:#3d1516; border-radius:6px; }
-  .pf-save { position:sticky; bottom:0; background:var(--bg); padding:14px 0 18px; margin-top:10px;
-    border-top:1px solid var(--border); display:flex; gap:10px; align-items:center; }
-  .pf-hint { color:var(--muted); font-size:12px; }
-
-  @media (max-width: 800px) {
-    header { flex-wrap:wrap; }
-    header .sub { width:100%; order:3; }
-    .wrap { display:block; height:auto; }
-    .left { border-right:0; border-bottom:1px solid var(--border); max-height:48vh; }
-    .right { min-height:52vh; padding:18px 14px; }
-    .paper { padding:24px 20px; }
-    .dash-filters { margin-left:0; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   }
 </style>
 </head>
 <body>
-<header>
-  <h1>🎯 ApplyAgent</h1>
-  <span class="sub">draft → review → approve · a human confirms every submission</span>
-  <button class="ghost needs-ready" style="margin-left:auto" onclick="showDashboard()">📊 Dashboard</button>
-  <button class="ghost needs-ready" onclick="showProfile()">👤 My profile</button>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="topbar">
+  <div class="brand" aria-label="ApplyAgent">
+    <span class="brand-mark" aria-hidden="true">AA</span>
+    <span class="brand-name">ApplyAgent</span>
+  </div>
+  <div class="topbar-note"><span class="secure-dot" aria-hidden="true"></span>Local workspace · you approve every submission</div>
 </header>
 
-<div class="wrap">
-  <div class="col left">
-    <div class="apply">
-      <label for="url">Apply to a job posting</label>
-      <div class="row">
-        <input type="url" id="url" placeholder="https://…  (paste a job URL)" autocomplete="off">
-        <button class="needs-ready" id="go" onclick="startApply()">Apply</button>
-      </div>
-      <div class="progress" id="progress">
-        <div id="progress-msg">Working…</div>
-        <ul class="stages" id="stages"></ul>
-      </div>
-    </div>
-    <details class="screen-box" id="screen-box">
-      <summary>🔍 Bulk screen postings (no drafts — score &amp; shortlist only)</summary>
-      <textarea id="screen-urls" rows="4" placeholder="one job URL per line"></textarea>
-      <div class="hint">Each posting is scored in its own isolated sub-agent, then recorded as
-        <b>shortlisted</b> or <b>flagged</b>. Open a shortlisted result to draft it in place.</div>
-      <div class="row"><button class="needs-ready" id="screen-go" onclick="startScreen()">Screen</button>
-        <span class="progress" id="screen-progress" style="align-self:center"></span></div>
-    </details>
-    <div class="list-head"><span>Applications</span><div class="list-tools">
-      <input type="text" id="entry-search" placeholder="filter…" aria-label="Filter applications" oninput="renderEntryList()">
-      <button class="ghost needs-ready" title="Refresh applications" aria-label="Refresh applications" style="padding:4px 10px" onclick="loadEntries()">↻</button></div></div>
-    <div id="stale-banner"></div>
-    <div id="entries"></div>
-  </div>
+<div class="app-shell">
+  <aside class="app-nav needs-ready" aria-label="Primary navigation">
+    <div class="nav-label">Workspace</div>
+    <nav class="nav-list">
+      <button class="nav-item" data-view="overview" onclick="showOverview()" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span>Overview</button>
+      <button class="nav-item" data-view="applications" onclick="showDashboard()"><span class="nav-icon" aria-hidden="true">▤</span>Applications</button>
+      <button class="nav-item" data-view="new" onclick="showNewApplication()"><span class="nav-icon" aria-hidden="true">＋</span>New application</button>
+      <button class="nav-item" data-view="bulk" onclick="showBulkScreening()"><span class="nav-icon" aria-hidden="true">≡</span>Bulk screening</button>
+      <button class="nav-item" data-view="career" onclick="showCareer()"><span class="nav-icon" aria-hidden="true">◎</span>Career Intelligence</button>
+      <button class="nav-item" data-view="profile" onclick="showProfile()"><span class="nav-icon" aria-hidden="true">○</span>Profile</button>
+    </nav>
+    <div class="nav-footer">ApplyAgent drafts and tracks. It never submits a job application automatically.</div>
+  </aside>
 
-  <div class="col right" id="detail"></div>
+  <main id="main-content" tabindex="-1">
+    <div id="operation-region" class="operation-region" role="status" aria-live="polite" hidden></div>
+    <div class="workspace" id="detail"></div>
+  </main>
 </div>
 
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+  <div class="dialog-body">
+    <h2 id="confirm-title">Confirm action</h2>
+    <p id="confirm-message"></p>
+  </div>
+  <div class="dialog-actions">
+    <button class="ghost" id="confirm-cancel" type="button">Cancel</button>
+    <button id="confirm-accept" type="button">Confirm</button>
+  </div>
+</dialog>
 
 <script>
 const APPLY_STAGES = [
   ["fetching","Fetching job posting"], ["reading","Identifying company & role"],
-  ["scoring","Scoring fit"], ["evidence","Retrieving evidence"],
+  ["scoring","Scoring fit"], ["skill_analysis","Assessing skill evidence"],
+  ["evidence","Retrieving evidence"],
   ["drafting","Drafting / improving documents"], ["reviewing","Reviewing quality & grounding"],
   ["recording","Saving for review"], ["done","Ready for review"],
 ];
@@ -262,16 +533,57 @@ const REVISE_STAGES = [
   ["recording","Saving revised draft"], ["done","Done"],
 ];
 let selected = null;
-let currentView='home', sidebarEntries=[], toastTimer=null;
+let currentDetail = null;
+let currentView='overview', sidebarEntries=[], toastTimer=null;
 let profileDirty=false;
 
-function emptyDetail(){ return `<div class="empty">Paste a job URL on the left and click <b>Apply</b>.<br>
-  ApplyAgent will fetch it, score your fit, and — if it's a good match —
-  draft a résumé + cover letter for you to review here.</div>`; }
-function toast(msg, err=false){ const t=document.getElementById('toast');
+function setView(view, focus=true){
+  currentView=view;
+  const navView=view==='detail'?'applications':view;
+  document.querySelectorAll('[data-view]').forEach(button=>{
+    if(button.dataset.view===navView) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  });
+  if(focus){
+    const main=document.getElementById('main-content');
+    if(main){ main.focus({preventScroll:true}); window.scrollTo({top:0,behavior:'auto'}); }
+  }
+}
+function pageHeader(eyebrow,title,description,actions=''){
+  return `<header class="page-head"><div><div class="eyebrow">${escapeHtml(eyebrow)}</div>
+    <h1>${escapeHtml(title)}</h1><p class="page-desc">${escapeHtml(description)}</p></div>
+    ${actions?`<div class="page-actions">${actions}</div>`:''}</header>`;
+}
+function toast(msg, err=false){
+  const t=document.getElementById('toast');
   if(toastTimer) clearTimeout(toastTimer);
   t.textContent=msg; t.className='toast show'+(err?' err':'');
-  toastTimer=setTimeout(()=>t.className='toast',Math.min(6500,Math.max(2600,msg.length*42))); }
+  toastTimer=setTimeout(()=>t.className='toast',Math.min(6500,Math.max(2800,msg.length*42)));
+}
+function setOperation(title,detail='',state='running'){
+  const el=document.getElementById('operation-region'); if(!el) return;
+  el.hidden=false; el.className='operation-region'+(state==='error'?' error':state==='success'?' success':'');
+  el.innerHTML=`<div class="operation-title">${escapeHtml(title)}</div><div class="operation-detail">${escapeHtml(detail)}</div>`;
+}
+function clearOperation(delay=0){
+  const hide=()=>{ const el=document.getElementById('operation-region'); if(el) el.hidden=true; };
+  if(delay) setTimeout(hide,delay); else hide();
+}
+function confirmAction(title,message,confirmLabel='Confirm',danger=false){
+  const dialog=document.getElementById('confirm-dialog');
+  if(!dialog||typeof dialog.showModal!=='function') return Promise.resolve(confirm(message));
+  document.getElementById('confirm-title').textContent=title;
+  document.getElementById('confirm-message').textContent=message;
+  const accept=document.getElementById('confirm-accept');
+  const cancel=document.getElementById('confirm-cancel');
+  accept.textContent=confirmLabel; accept.className=danger?'red':'';
+  return new Promise(resolve=>{
+    const finish=value=>{ dialog.close(); accept.onclick=null; cancel.onclick=null; dialog.oncancel=null; resolve(value); };
+    accept.onclick=()=>finish(true); cancel.onclick=()=>finish(false);
+    dialog.oncancel=event=>{ event.preventDefault(); finish(false); };
+    dialog.showModal(); cancel.focus();
+  });
+}
 async function requestJson(u, options={}){
   const r=await fetch(u,options); let data={};
   try{ data=await r.json(); }catch(_e){ data={detail:`HTTP ${r.status}`}; }
@@ -285,26 +597,125 @@ const jpost=(u,body)=>requestJson(u,{method:'POST',headers:{'Content-Type':'appl
 function canLeaveProfile(){
   return currentView!=='profile'||!profileDirty||confirm('Discard unsaved profile changes?');
 }
-function goHome(){ if(!canLeaveProfile()) return; currentView='home'; selected=null;
-  document.getElementById('detail').innerHTML=emptyDetail(); loadEntries(); }
 function safeUrl(value){ try{ const u=new URL(value); return ['http:','https:'].includes(u.protocol)?u.href:'#'; }
   catch(_e){ return '#'; } }
 function formatDate(value){ if(!value) return ''; const d=new Date(value);
   return isNaN(d.getTime())?String(value):d.toLocaleString([], {dateStyle:'medium',timeStyle:'short'}); }
+function statusIcon(status){
+  return ({pending_review:'Review',ready_to_submit:'Ready',recorded:'Recorded',flagged:'Flagged',
+    rejected:'Not approved',submitted:'Submitted',shortlisted:'Shortlisted',interviewing:'Interviewing',
+    offer:'Offer',declined:'Declined',ghosted:'No response'})[status]||'Status';
+}
+function badgeHtml(entry){
+  return `<span class="badge b-${escapeHtml(entry.status)}"><span aria-hidden="true">●</span>${escapeHtml(label(entry.status))}</span>`;
+}
+function appListButton(entry){
+  const score=typeof entry.score==='number'?Math.round(entry.score*100)+'% fit':'Fit not scored';
+  return `<button class="app-row" onclick="selectEntry(${jsarg(entry.entry_id)})">
+    <span><span class="app-title">${escapeHtml(entry.position||'Role not identified')}</span>
+      <span class="app-company">${escapeHtml(entry.company&&entry.company!=='Unknown'?entry.company:'Company not identified')}</span>
+      <span class="app-meta">${badgeHtml(entry)}
+        ${entry.needs_update?'<span class="badge b-stale"><span aria-hidden="true">↻</span>Profile changed</span>':''}
+        <span class="app-company">${escapeHtml(score)}</span></span></span>
+    <span aria-hidden="true">→</span></button>`;
+}
+async function showOverview(reload=true){
+  if(!canLeaveProfile()) return;
+  selected=null; setView('overview');
+  document.getElementById('detail').innerHTML='<div class="empty">Loading your workspace…</div>';
+  if(reload) await loadEntries();
+  const all=sidebarEntries;
+  const counts={}; all.forEach(e=>counts[e.status]=(counts[e.status]||0)+1);
+  const stale=all.filter(e=>e.needs_update&&e.has_documents&&['pending_review','ready_to_submit'].includes(e.status));
+  const review=all.filter(e=>e.status==='pending_review');
+  const shortlist=all.filter(e=>e.status==='shortlisted');
+  const active=(counts.submitted||0)+(counts.interviewing||0);
+  const stats=[
+    [all.length,'Tracked applications'],[review.length,'Awaiting your review'],
+    [active,'Active with employers'],[(counts.offer||0),'Offers']
+  ].map(([n,l])=>`<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
+  const tasks=[];
+  if(review.length) tasks.push(`<div class="task-row"><span class="task-icon info" aria-hidden="true">R</span>
+    <span><span class="task-title">${review.length} draft${review.length===1?'':'s'} ready for review</span>
+    <span class="task-meta">Inspect both documents before approving or requesting changes.</span></span>
+    <button class="ghost" onclick="openApplicationsFilter('pending_review')">Review drafts</button></div>`);
+  if(stale.length) tasks.push(`<div class="task-row"><span class="task-icon warn" aria-hidden="true">↻</span>
+    <span><span class="task-title">${stale.length} draft${stale.length===1?'':'s'} use an older profile</span>
+    <span class="task-meta">Refreshing archives the current draft and returns the new one to review.</span></span>
+    <button class="amber" onclick="refreshAll(${stale.length})">Refresh drafts</button></div>`);
+  if(shortlist.length) tasks.push(`<div class="task-row"><span class="task-icon" aria-hidden="true">S</span>
+    <span><span class="task-title">${shortlist.length} shortlisted job${shortlist.length===1?'':'s'}</span>
+    <span class="task-meta">Drafting remains an individual decision for each screened posting.</span></span>
+    <button class="ghost" onclick="openApplicationsFilter('shortlisted')">Open shortlist</button></div>`);
+  tasks.push(`<div class="task-row"><span class="task-icon" aria-hidden="true">@</span>
+    <span><span class="task-title">Check employer email</span>
+    <span class="task-meta">Verified messages may advance a submitted application; other matches need confirmation.</span></span>
+    <button class="ghost" id="email-btn" onclick="checkEmail()">Check email</button></div>`);
+  const recent=all.slice(0,5).map(appListButton).join('');
+  document.getElementById('detail').innerHTML=
+    pageHeader('Overview','Your application workspace','See what needs attention and continue the next valid step.',
+      '<button class="primary-large" onclick="showNewApplication()">New application</button>')+
+    `<div class="stat-grid">${stats}</div><div class="overview-grid">
+      <section class="panel" aria-labelledby="tasks-title"><div class="panel-head"><div><h2 id="tasks-title" style="margin:0">Tasks</h2>
+        <p>Actions that need a deliberate decision.</p></div></div><div class="task-list">${tasks.join('')}</div></section>
+      <section class="panel" aria-labelledby="recent-title"><div class="panel-head"><div><h2 id="recent-title" style="margin:0">Recent applications</h2>
+        <p>Your latest tracked roles.</p></div><button class="ghost" onclick="showDashboard()">View all</button></div>
+        <div class="recent-list">${recent||'<div class="empty" style="border:0">No applications yet.</div>'}</div></section>
+    </div>`;
+}
+function showNewApplication(){
+  if(!canLeaveProfile()) return;
+  selected=null; setView('new');
+  document.getElementById('detail').innerHTML=
+    pageHeader('New application','Apply to one job','Paste the exact posting URL. ApplyAgent checks fit before it drafts anything.')+
+    `<section class="panel form-card"><div class="panel-body">
+      <form onsubmit="event.preventDefault();startApply()" novalidate>
+        <div class="field"><label for="url">Job posting URL</label>
+          <input type="url" id="url" placeholder="https://company.example/jobs/role" autocomplete="url" inputmode="url" required>
+          <div class="field-help">The posting is treated as untrusted content and fetched through the protected jobs service.</div></div>
+        <div class="form-actions"><button class="primary-large needs-ready" id="go" type="submit">Analyze and draft</button>
+          <span class="field-help">Nothing is submitted automatically.</span></div>
+      </form>
+      <div class="progress" id="progress" role="status" aria-live="polite">
+        <div id="progress-msg">Starting…</div><ul class="stages" id="stages"></ul>
+      </div>
+    </div></section>`;
+}
+function showBulkScreening(){
+  if(!canLeaveProfile()) return;
+  selected=null; setView('bulk');
+  document.getElementById('detail').innerHTML=
+    pageHeader('Bulk screening','Screen multiple jobs','Compare fit in isolated runs. Screening records results but never creates or approves documents.')+
+    `<section class="panel form-card"><div class="panel-body">
+      <div class="field"><label for="screen-urls">Job posting URLs</label>
+        <textarea id="screen-urls" rows="8" placeholder="One https:// URL per line"></textarea>
+        <div class="field-help">Duplicate URLs in this batch are removed. Already tracked postings return their existing record.</div></div>
+      <div class="form-actions"><button class="primary-large needs-ready" id="screen-go" onclick="startScreen()">Screen jobs</button>
+        <span class="field-help">This authorizes screening only. Any later draft still requires individual review.</span></div>
+      <div class="progress" id="screen-progress" role="status" aria-live="polite"></div>
+      <div class="result-list" id="screen-results" aria-live="polite"></div>
+    </div></section>`;
+}
+function goHome(){ return showOverview(); }
+function openApplicationsFilter(filter){
+  dashFilter=filter; showDashboard();
+}
 function renderSetup(error){
-  currentView='setup';
-  document.querySelectorAll('.needs-ready').forEach(el=>el.disabled=true);
-  document.getElementById('entries').innerHTML='<div class="empty">Services unavailable</div>';
-  document.getElementById('detail').innerHTML=`<div class="empty"><h2>ApplyAgent needs setup</h2>
-    <p>The interface is running, but a required service is unavailable.</p>
-    <div class="setup-error">${escapeHtml(error||'Unknown startup error')}</div>
-    <p>Fix the item above, restart the web server, then reload this page.</p>
-    <button onclick="location.reload()">↻ Reload</button></div>`;
+  setView('setup',false);
+  document.querySelectorAll('.needs-ready button,.needs-ready.nav-item,.needs-ready').forEach(el=>el.disabled=true);
+  document.getElementById('detail').innerHTML=
+    pageHeader('Setup required','ApplyAgent is not ready','The interface is available, but a required local dependency could not start.')+
+    `<div class="empty"><h2>Resolve the startup problem</h2>
+      <div class="setup-error">${escapeHtml(error||'Unknown startup error')}</div>
+      <p>Fix the item above, restart the web server, then reload this page.</p>
+      <button onclick="location.reload()">Reload ApplyAgent</button></div>`;
 }
 async function bootstrap(){
-  try{ const health=await jget('/api/health'); if(!health.ready){ renderSetup(health.error); return; }
+  try{
+    const health=await jget('/api/health');
+    if(!health.ready){ renderSetup(health.error); return; }
     document.querySelectorAll('.needs-ready').forEach(el=>el.disabled=false);
-    await loadEntries();
+    await loadEntries(); await showOverview(false);
   }catch(e){ renderSetup('The web server could not be reached. '+e.message); }
 }
 
@@ -316,87 +727,156 @@ function stagesHtml(stages, active){
 
 // ---- apply pipeline ----
 async function startApply(){
-  const url=document.getElementById('url').value.trim();
-  if(!url){ toast('Enter a URL first',true); return; }
-  const go=document.getElementById('go'); go.disabled=true;
-  document.getElementById('progress').className='progress show';
-  document.getElementById('stages').innerHTML=stagesHtml(APPLY_STAGES,'queued');
-  document.getElementById('progress-msg').textContent='Working…';
-  try{ const {run_id}=await jpost('/api/apply',{url}); pollApply(run_id, go); }
-  catch(e){ toast('Failed: '+e.message,true); go.disabled=false;
-    document.getElementById('progress').className='progress'; }
+  const input=document.getElementById('url'); const url=(input?.value||'').trim();
+  if(!url){ toast('Enter a job posting URL first',true); input?.focus(); return; }
+  const go=document.getElementById('go'); if(go) go.disabled=true;
+  const progress=document.getElementById('progress'); if(progress) progress.className='progress show';
+  const stages=document.getElementById('stages'); if(stages) stages.innerHTML=stagesHtml(APPLY_STAGES,'queued');
+  const message=document.getElementById('progress-msg'); if(message) message.textContent='Starting…';
+  setOperation('Building application','Validating the posting URL and starting the fit workflow…');
+  try{
+    const {run_id}=await jpost('/api/apply',{url});
+    pollApply(run_id,go);
+  }catch(e){
+    setOperation('Application could not start',e.message,'error');
+    toast('Apply failed: '+e.message,true); if(go) go.disabled=false;
+    if(progress) progress.className='progress';
+  }
 }
-async function pollApply(run_id, go){
+async function pollApply(run_id,go){
   try{
     const run=await jget('/api/runs/'+run_id);
-    document.getElementById('progress-msg').textContent=run.message||'Working…';
-    document.getElementById('stages').innerHTML=stagesHtml(APPLY_STAGES, run.stage);
+    const stage=APPLY_STAGES.find(item=>item[0]===run.stage);
+    setOperation('Building application',run.message||(stage?stage[1]:'Working…'));
+    const message=document.getElementById('progress-msg'); if(message) message.textContent=run.message||'Working…';
+    const stages=document.getElementById('stages'); if(stages) stages.innerHTML=stagesHtml(APPLY_STAGES,run.stage);
     if(run.status==='running'){ setTimeout(()=>pollApply(run_id,go),1200); return; }
-    go.disabled=false;
-    if(run.status==='error'){ toast('Error: '+run.error,true);
-      document.getElementById('progress').className='progress'; return; }
-    const res=run.result;
-    setTimeout(()=>{ document.getElementById('progress').className='progress'; },1400);
-    document.getElementById('url').value='';
+    if(go) go.disabled=false;
+    if(run.status==='error'){
+      setOperation('Application failed',run.error||'The workflow did not complete.','error');
+      toast('Application failed: '+run.error,true); return;
+    }
+    const res=run.result||{};
+    setOperation(res.status==='flagged'?'Posting screened and retained':'Draft ready for review',
+      res.status==='flagged'?'No documents were generated because the posting did not clear the fit gate.':'Inspect both documents and the automated checks before deciding.','success');
     await loadEntries();
-    if(res.entry_id) selectEntry(res.entry_id);
+    if(res.entry_id) await selectEntry(res.entry_id); else await showDashboard();
     toast(res.status==='existing'?`Already tracked as ${res.entry_id} (${label(res.current_status)}) — opened existing entry`
-      :res.status==='pending_review'?(res.review_pass?'Draft cleared automated review — inspect it below'
-        :'Draft needs changes — automated review gate not cleared')
-      :'Flagged: '+(res.rating||'poor fit')+' — recorded, not applied');
-  }catch(e){ toast('Error: '+e.message,true); go.disabled=false;
-    document.getElementById('progress').className='progress'; }
+      :res.status==='pending_review'?(res.review_pass?'Draft cleared automated review — inspect it before approval'
+        :'Draft saved, but approval is blocked until automated gates clear')
+      :'Posting flagged and recorded — no draft was produced',res.review_pass===false);
+    clearOperation(5000);
+  }catch(e){
+    setOperation('Application status unavailable',e.message,'error');
+    toast('Application status error: '+e.message,true); if(go) go.disabled=false;
+  }
 }
 
-// ---- entries list (by position / company / status) ----
+// ---- application inventory -------------------------------------------------
 async function loadEntries(){
-  try{ const data=await jget('/api/entries'); sidebarEntries=(data.entries||[]).slice().reverse();
+  try{
+    const data=await jget('/api/entries');
+    sidebarEntries=(data.entries||[]).slice().reverse();
     renderEntryList();
-  }catch(e){ document.getElementById('entries').innerHTML=`<div class="empty">Could not load applications.<br>${escapeHtml(e.message)}</div>`; }
+    return sidebarEntries;
+  }catch(e){
+    const el=document.getElementById('entries');
+    if(el) el.innerHTML=`<div class="empty">Could not load applications.<br>${escapeHtml(e.message)}</div>`;
+    toast('Could not load applications: '+e.message,true);
+    return sidebarEntries;
+  }
 }
 function renderEntryList(){
-  const el=document.getElementById('entries');
+  const el=document.getElementById('entries'); if(!el) return;
   const q=(document.getElementById('entry-search')?.value||'').trim().toLowerCase();
   const entries=sidebarEntries.filter(e=>!q||[e.position,e.company,e.status,e.entry_id]
     .some(v=>String(v||'').toLowerCase().includes(q)));
-  const stale=sidebarEntries.filter(e=>e.needs_update&&['pending_review','ready_to_submit'].includes(e.status));
-  document.getElementById('stale-banner').innerHTML = stale.length ? `
-    <div class="stale-banner"><span>⟳ ${stale.length} draft${stale.length>1?'s':''} built from an
-      older profile</span>
-      <button class="amber" style="padding:5px 10px;font-size:12px" onclick="refreshAll(${stale.length})">Refresh all</button></div>` : '';
-  if(!entries.length){ el.innerHTML=`<div class="empty">${sidebarEntries.length?'No matching applications.':'No applications yet.'}</div>`; return; }
-  el.innerHTML=entries.map(e=>{
-    const sc=(typeof e.score==='number')?Math.round(e.score*100)+'%':'—';
-    const pos=e.position||'(role not identified)';
-    const co=e.company&&e.company!=='Unknown'?e.company:'';
-    return `<div class="entry ${e.entry_id===selected?'sel':''}" onclick="selectEntry(${jsarg(e.entry_id)})">
-      <div class="entry-top"><div class="pos">${escapeHtml(pos)}</div>
-        <button class="del" title="Delete" onclick="event.stopPropagation();delEntry(${jsarg(e.entry_id)})">🗑</button></div>
-      <div class="co">${escapeHtml(co||'—')}</div>
-      <div class="meta"><span class="badge b-${escapeHtml(e.status)}">${escapeHtml(label(e.status))}</span>
-        ${e.needs_update?'<span class="badge b-stale">⟳ stale</span>':''}
-        <span>fit ${sc}</span></div></div>`;
-  }).join('');
+  el.innerHTML=entries.map(appListButton).join('')||
+    `<div class="empty">${sidebarEntries.length?'No matching applications.':'No applications yet.'}</div>`;
 }
 async function delEntry(id){
-  if(!confirm('Delete this application permanently?')) return;
-  try{ await requestJson('/api/entries/'+id,{method:'DELETE'});
-    toast('Deleted');
-    if(selected===id){ selected=null; document.getElementById('detail').innerHTML=emptyDetail(); }
-    loadEntries();
-  }catch(e){ toast('Delete failed',true); }
+  const ok=await confirmAction('Delete application',
+    'Delete this application and its stored documents permanently? This cannot be undone.',
+    'Delete application',true);
+  if(!ok) return;
+  setOperation('Deleting application','Removing the tracker record and stored documents…');
+  try{
+    await requestJson('/api/entries/'+encodeURIComponent(id),{method:'DELETE'});
+    selected=null; await loadEntries(); setOperation('Application deleted','The tracker record was removed.','success');
+    toast('Application deleted'); await showDashboard();
+    clearOperation(3200);
+  }catch(e){ setOperation('Delete failed',e.message,'error'); toast('Delete failed: '+e.message,true); }
 }
 
-// ---- detail ----
+// ---- application detail ----------------------------------------------------
 async function selectEntry(id){
   if(!canLeaveProfile()) return;
-  selected=id;
-  currentView='detail'; profileDirty=false;
-  try{ const d=await jget('/api/entries/'+encodeURIComponent(id));
+  selected=id; profileDirty=false; setView('detail');
+  document.getElementById('detail').innerHTML='<div class="empty">Loading application…</div>';
+  try{
+    const d=await jget('/api/entries/'+encodeURIComponent(id));
     renderDetail(d); await loadEntries();
-  }catch(e){ toast('Could not open application: '+e.message,true); }
+  }catch(e){
+    document.getElementById('detail').innerHTML=`<div class="empty"><h2>Application unavailable</h2><p>${escapeHtml(e.message)}</p>
+      <button onclick="showDashboard()">Back to applications</button></div>`;
+    toast('Could not open application: '+e.message,true);
+  }
+}
+function evidenceLabel(state){ return ({strong:'Strong evidence',partial:'Partial evidence',
+  not_evidenced:'Not evidenced',unknown:'Unknown'})[state]||'Unknown'; }
+function renderSkillIntelligence(si,e){
+  si=si||{}; const a=si.skill_analysis;
+  if(!a) return `<section class="intel-card" style="margin:14px 0"><h3>◎ Skill Intelligence</h3>
+    <p class="counts">This legacy application has not been analyzed yet. Analysis is explicit and
+      never starts merely because you opened the page.</p>
+    <button onclick="refreshSkill(${jsarg(e.entry_id)},this)">Analyze this application</button>
+    <div class="progress" id="skill-progress"></div></section>`;
+  if(a.schema_version!==2) return `<section class="intel-card" style="margin:14px 0"><h3>◎ Skill Intelligence</h3>
+    <div class="guide warn"><b>This analysis used the retired keyword extractor and is hidden.</b>
+      Re-analyze it to separate genuine candidate capabilities from company products, page navigation, and other contextual nouns.</div>
+    <button onclick="refreshSkill(${jsarg(e.entry_id)},this)">Re-analyze with ATS Intelligence v2</button>
+    <div class="progress" id="skill-progress"></div></section>`;
+  if(a.status!=='ready') return `<section class="intel-card" style="margin:14px 0"><h3>◎ Skill Intelligence</h3>
+    <div class="guide warn">Skill analysis is ${escapeHtml(a.status)}. The application remains tracked,
+      but profile evidence could not be assessed.</div>
+    <button onclick="refreshSkill(${jsarg(e.entry_id)},this)">Retry analysis</button>
+    <div class="progress" id="skill-progress"></div></section>`;
+  const sum=a.summary||{}, ctx=si.cross_application_context||{};
+  const strengths=(a.observations||[]).filter(o=>o.evidence_state==='strong').map(o=>o.canonical_skill);
+  const priorities=(a.observations||[]).filter(o=>['partial','not_evidenced'].includes(o.evidence_state))
+    .sort((x,y)=>(x.importance==='required'?0:1)-(y.importance==='required'?0:1)).map(o=>o.canonical_skill);
+  const boxes=[['strong','Strong evidence'],['partial','Partial evidence'],['not_evidenced','Not evidenced'],['unknown','Unknown']]
+    .map(([k,l])=>`<div class="state-box"><div class="n ev-${k}">${sum[k]||0}</div><div class="l">${l}</div></div>`).join('');
+  const rows=(a.observations||[]).map(o=>{
+    const c=ctx[o.canonical_key]||{};
+    const cross=c.application_count?`Appears in ${c.application_count} of ${c.analyzed_count} analyzed application(s) in this role family.`:'';
+    return `<div class="skill-row"><div class="skill-head">
+      <span class="skill-title">${escapeHtml(o.canonical_skill)}</span>
+      <span class="mini-badge">${escapeHtml(o.importance)}</span><span class="mini-badge">${escapeHtml((o.skill_type||o.category).replaceAll('_',' '))}</span>
+      <b class="ev-${escapeHtml(o.evidence_state)}">${escapeHtml(evidenceLabel(o.evidence_state))}</b></div>
+      <div class="counts">${escapeHtml(o.source_section||'other')} section · ${o.frequency||1} posting mention(s) · extraction confidence ${Math.round((o.extraction_confidence||0)*100)}% · evidence similarity ${Math.round((o.evidence_score||0)*100)}%${cross?' · '+escapeHtml(cross):''}</div>
+      <details class="skill-more"><summary>Source requirement &amp; supporting evidence</summary><div class="body">
+        <b>Posting:</b> ${escapeHtml(o.raw_requirement)}<br><b>Profile evidence:</b> ${escapeHtml(o.evidence_excerpt||'No supporting excerpt was retrieved.')}<br>
+        <b>Why:</b> ${escapeHtml(o.assessment_reason||'')}</div></details></div>`;
+  }).join('');
+  const stale=si.stale?`<div class="guide warn"><b>This evidence analysis is stale.</b> It used profile v${escapeHtml(String(a.evidence_profile_version??'?'))};
+    the current profile is v${escapeHtml(String(si.current_profile_version??'?'))}. Re-analysis preserves source-backed v2 requirements and reassesses evidence.</div>`:'';
+  const prep=si.interview_prep;
+  const prepState=prep?`${si.interview_prep_stale?'<div class="guide warn">This cached brief is stale because its profile evidence changed.</div>':''}
+    <div class="prep-brief">${si.interview_prep_html||''}</div>`:'';
+  const prepBtn=prep?'Regenerate interview brief':'Prepare for interview';
+  return `<section class="intel-card" style="margin:14px 0"><div class="detail-head"><div>
+    <h3 style="margin:0">◎ Skill Intelligence</h3><div class="counts">ATS Intelligence v${escapeHtml(String(a.schema_version||'?'))} · ${escapeHtml(a.role_family||'Role family not identified')} · profile v${escapeHtml(String(a.evidence_profile_version??'?'))}</div></div>
+    <div class="actions" style="margin:0"><button class="ghost" onclick="refreshSkill(${jsarg(e.entry_id)},this)">${si.stale?'Refresh analysis':'Reassess evidence'}</button>
+    <button onclick="prepareInterview(${jsarg(e.entry_id)},${prep?'true':'false'},this)">${prepBtn}</button></div></div>
+    ${stale}<div class="state-grid">${boxes}</div>
+    <div class="career-grid"><div><b>Important strengths</b><div class="counts">${escapeHtml(strengths.slice(0,6).join(', ')||'No strongly evidenced skill yet.')}</div></div>
+      <div><b>Preparation priorities</b><div class="counts">${escapeHtml(priorities.slice(0,6).join(', ')||'No partial or not-evidenced priority.')}</div></div></div>
+    <div>${rows||'<p class="counts">No material skills were extracted.</p>'}</div>
+    <div class="progress" id="skill-progress"></div><div class="progress" id="prep-progress"></div>${prepState}</section>`;
 }
 function renderDetail(d){
+  currentDetail=d;
   const e=d.entry, st=e.status;
   const sc=(typeof e.score==='number')?Math.round(e.score*100)+'%':'—';
   const pos=e.position||'(role not identified)';
@@ -417,14 +897,25 @@ function renderDetail(d){
     <div class="actions" style="margin-bottom:0"><button class="amber" data-refresh-entry onclick="refreshEntry(${jsarg(e.entry_id)})">⟳ Refresh draft</button></div>
     <div class="progress" id="refresh-progress"><ul class="stages" id="refresh-stages"></ul></div></div>` : '';
 
+  const gateReasons=[];
+  if(d.ats&&!d.ats.meets_target) gateReasons.push(`ATS match is ${d.ats.rate}% and must reach ${d.ats.target}%.`);
+  const blockingFindings=(d.findings||[]).filter(f=>f.severity==='error');
+  if(blockingFindings.length) gateReasons.push(`${blockingFindings.length} deterministic validation finding${blockingFindings.length===1?'':'s'} must be resolved.`);
+  if(d.page_fit&&d.page_fit.fits===false) gateReasons.push('The rendered document exceeds the configured page budget.');
+  if(e.review_pass===false&&!gateReasons.length) gateReasons.push('The independent reviewer did not clear the quality, confidence, or provenance gate.');
+
   if(st==='pending_review'){
     if(e.review_pass===false){
-      guide=`<div class="guide warn">⚠ <b>Automated review needs attention${reviewStat}.</b>
-        The generator already used the reviewer's feedback for a bounded repair, but the final
-        draft did not clear the configured standard. Approval is blocked; inspect the audits and
-        request targeted changes.</div>`;
+      guide=`<div class="guide warn"><b>Approval is blocked${reviewStat}.</b>
+        <p>The draft remains available to inspect. Fix page/validation failures;
+        ATS and reviewer thresholds can be accepted with a recorded human override.</p>
+        <ul>${gateReasons.map(reason=>`<li>${escapeHtml(reason)}</li>`).join('')}</ul>
+        <p>Open the quality checks below, then revise, edit the structured document directly,
+        or use the limited override when it is available.</p></div>`;
       actions=`<div class="actions">
         <button class="amber" onclick="startRevise()">✎ Request changes</button>
+        ${d.has_spec?'<button class="ghost" onclick="startManualEdit()">Edit content directly</button>':''}
+        ${d.override_eligible?'<button class="ghost" onclick="approveOverride()">Override ATS/reviewer gate</button>':''}
         <button class="red" onclick="act(${jsarg(e.entry_id)},'reject',this)">✕ Reject</button>
         ${downloads}</div>`;
     }else{
@@ -434,15 +925,17 @@ function renderDetail(d){
       actions=`<div class="actions">
         <button class="green" onclick="act(${jsarg(e.entry_id)},'approve',this)">✓ Approve</button>
         <button class="amber" onclick="startRevise()">✎ Request changes</button>
+        ${d.has_spec?'<button class="ghost" onclick="startManualEdit()">Edit content directly</button>':''}
         <button class="red" onclick="act(${jsarg(e.entry_id)},'reject',this)">✕ Reject</button>
         ${downloads}</div>`;
     }
   } else if(st==='ready_to_submit'){
-    guide=`<div class="guide">✅ <b>Approved — ready to submit.</b> Open the posting, paste in the
+    guide=`<div class="guide">✅ <b>${e.human_override?'Approved with a recorded human override':'Approved'} — ready to submit.</b> Open the posting, paste in the
       résumé + cover letter below, and submit it yourself. Then mark it submitted.</div>`;
     actions=`<div class="actions">
       ${downloads}${openPosting}
       <button class="amber" onclick="startRevise()">✎ Request changes</button>
+      ${d.has_spec?'<button class="ghost" onclick="startManualEdit()">Edit content directly</button>':''}
       <button class="ghost" onclick="act(${jsarg(e.entry_id)},'submitted',this)">Mark submitted</button></div>`;
   } else if(st==='shortlisted'){
     guide=`<div class="guide">★ <b>Shortlisted by bulk screening.</b> ${escapeHtml(e.reason||'')}<br>
@@ -481,87 +974,281 @@ function renderDetail(d){
     actions=`<div class="actions">${openPosting}</div>`;
   }
 
-  if(d.resume_html) paper+=`<div class="paper-label">Résumé / CV</div>
-    <div class="paper cv">${d.resume_html}</div>`;
-  if(d.cover_letter_html) paper+=`<div class="paper-label">Cover letter</div>
-    <div class="paper letter">${d.cover_letter_html}</div>`;
+  // Measured, not asserted: the ATS keyword rate and the page-fit estimate come
+  // from code that inspected the rendered document, so they sit apart from the
+  // reviewer's own opinion of its quality.
+  let measured='';
+  if(d.ats||d.page_fit){
+    const chips=[];
+    if(d.ats){
+      const ok=d.ats.meets_target;
+      const supported=d.ats.supported||{};
+      const basis=d.ats.gate_basis==='profile_supported_terms'
+        ?` All ${supported.matched?.length||0} profile-supported posting terms are included.`:'';
+      chips.push(`<span class="metric ${ok?'ok':'warn'}" title="Keyword coverage against this posting. Target ${escapeHtml(String(d.ats.target))}% for this candidate.${escapeHtml(basis)}">${ok?'✓':'⚠'} ATS match ${escapeHtml(String(d.ats.rate))}% <span class="metric-sub">/ ${escapeHtml(String(d.ats.target))}% target</span></span>`);
+      const missing=(d.ats.missing_hard_skills||[]).slice(0,6);
+      if(missing.length) chips.push(`<span class="metric warn" title="Hard skills in the posting that the résumé does not mention. Only add the ones your profile genuinely evidences.">Missing: ${escapeHtml(missing.join(', '))}</span>`);
+    }
+    if(d.page_fit) chips.push(`<span class="metric ${d.page_fit.fits?'ok':'warn'}" title="Estimated from the rendered line count.">${d.page_fit.fits?'✓':'⚠'} ~${escapeHtml(String(d.page_fit.estimated_pages))} page(s)</span>`);
+    if(d.compaction?.applied) chips.push(`<span class="metric ok" title="ApplyAgent removed complete low-relevance bullets; it did not rewrite claims.">Auto-fit removed ${escapeHtml(String(d.compaction.removed_bullets))} bullet(s)</span>`);
+    const errs=(d.findings||[]).filter(f=>f.severity==='error');
+    if(errs.length) chips.push(`<span class="metric warn" title="${escapeHtml(errs.slice(0,6).map(f=>f.message).join(' · '))}">⚠ ${errs.length} rule violation(s)</span>`);
+    else if(d.findings) chips.push(`<span class="metric ok">✓ Ruleset clean</span>`);
+    measured=`<div class="metrics">${chips.join('')}</div>`;
+  }
+  const dl=id=>`/api/entries/${encodeURIComponent(e.entry_id)}/${id}`;
+  // NOT `downloads` — that name is already taken above by the PDF print buttons,
+  // and redeclaring it threw a parse error that killed the entire script.
+  const docxDownloads=d.has_spec?`<div class="downloads">
+    <a class="doclink" href="${dl('resume.docx')}">⬇ Résumé (.docx)</a>
+    <a class="doclink" href="${dl('cover-letter.docx')}">⬇ Cover letter (.docx)</a>
+    <a class="doclink" href="${dl('resume.txt')}" target="_blank" rel="noopener noreferrer">⬇ Plain text (ATS)</a>
+  </div>`:'';
+
+  // Page-accurate preview when a structured spec exists — same StyleSpec as the
+  // .docx, so this is what the employer actually receives. Older entries have no
+  // spec and fall back to the Markdown rendering.
+  if(d.document_css) injectDocCss(d.document_css);
+  const resumeView = d.resume_page_html
+    ? `<div class="page-scroll">${d.resume_page_html}</div>`
+    : (d.resume_html ? `<div class="paper cv">${d.resume_html}</div>` : '');
+  const letterView = d.cover_letter_page_html
+    ? `<div class="page-scroll">${d.cover_letter_page_html}</div>`
+    : (d.cover_letter_html ? `<div class="paper letter">${d.cover_letter_html}</div>` : '');
+
+  if(resumeView) paper+=measured+docxDownloads+`<div class="paper-label">Résumé / CV${
+    d.resume_page_html?' <span class="paper-note">— exact page preview</span>':''}</div>${resumeView}`;
+  if(letterView) paper+=`<div class="paper-label">Cover letter</div>${letterView}`;
   if(d.coverage_notes_html) paper+=`<details style="margin-top:14px"><summary>📋 Coverage notes</summary>
     <div class="body review-body">${d.coverage_notes_html}</div></details>`;
   const reviewAttempts=(d.review_attempts||[]).map((a,i)=>`<details${i===(d.review_attempts||[]).length-1?' open':''}>
     <summary>🔍 Reviewer pass ${escapeHtml(String(a.pass||i+1))} · quality ${escapeHtml(String(Math.round(a.quality_score||0)))}/100 · confidence ${escapeHtml(String(Math.round((a.confidence||0)*100)))}% ${a.ready?'✓':'⚠'}</summary>
     <div class="body review-body">${a.review_html||''}</div></details>`).join('');
-  const review = reviewAttempts || (d.review_html ? `<details><summary>🔍 Reviewer audit (fabrication check)</summary>
+  const review = reviewAttempts || (d.review_html ? `<details><summary>Reviewer audit (fabrication check)</summary>
     <div class="body review-body">${d.review_html}</div></details>` : '');
+  const validationErrors=(d.findings||[]).filter(f=>f.severity==='error').length;
+  const validationWarnings=(d.findings||[]).filter(f=>f.severity!=='error').length;
+  const validationDetails=d.findings? `<details><summary>Validation findings · ${validationErrors} blocking · ${validationWarnings} advisory</summary>
+    <div class="body">${d.findings.length?`<ul>${d.findings.map(f=>`<li><b>${escapeHtml((f.severity||'warning').toUpperCase())}</b> · ${escapeHtml(f.message||f.code||'Validation finding')}</li>`).join('')}</ul>`:'<p>No deterministic validation findings.</p>'}</div></details>`:'';
+  const atsDetails=d.ats?`<details><summary>ATS analysis · ${escapeHtml(String(d.ats.rate))}% / ${escapeHtml(String(d.ats.target))}% target</summary>
+    <div class="body"><p><b>Matched hard skills:</b> ${escapeHtml((d.ats.matched_hard_skills||[]).join(', ')||'None listed')}</p>
+      <p><b>Missing hard skills:</b> ${escapeHtml((d.ats.missing_hard_skills||[]).join(', ')||'None')}</p>
+      <p><b>Profile-supported terms included:</b> ${escapeHtml(((d.ats.supported||{}).matched||[]).join(', ')||'None identified')}</p>
+      <p><b>Profile-supported terms still missing:</b> ${escapeHtml(((d.ats.supported||{}).missing||[]).join(', ')||'None')}</p>
+      <p class="counts">Strong and partial profile evidence both qualify for literal ATS inclusion. Unsupported terms remain gaps rather than fabricated claims.</p></div></details>`:'';
   const history=(e.status_history||[]).slice().reverse().map(h=>`<li>
     <div><b>${escapeHtml(h.from?label(h.from)+' → ':'Created as ')}${escapeHtml(label(h.to||''))}</b>
       <span class="when"> · ${escapeHtml(formatDate(h.at))} · ${escapeHtml(h.source||'system')}</span></div>
     ${h.note?`<div class="when">${escapeHtml(h.note)}</div>`:''}</li>`).join('');
-  const activity=history?`<details><summary>🕘 Activity & draft history${(e.versions||[]).length?` · ${(e.versions||[]).length} archived draft(s)`:''}</summary>
-    <ul class="timeline">${history}</ul></details>`:'';
+  const versions=(e.versions||[]).slice().reverse().map((version,index)=>`<li>
+    <div><b>Archived draft ${escapeHtml(String((e.versions||[]).length-index))}</b>
+      <span class="when"> · ${escapeHtml(formatDate(version.at)||'Date unavailable')}
+      ${version.profile_version!=null?` · profile v${escapeHtml(String(version.profile_version))}`:''}</span></div>
+    ${version.note?`<div class="when">${escapeHtml(version.note)}</div>`:''}</li>`).join('');
+  const activity=(history||versions)?`<details><summary>Activity and document history${(e.versions||[]).length?` · ${(e.versions||[]).length} archived draft${(e.versions||[]).length===1?'':'s'}`:''}</summary>
+    <div class="body">${history?`<h3>Status history</h3><ul class="timeline">${history}</ul>`:''}
+      ${versions?`<h3>Document versions</h3><ul class="timeline">${versions}</ul>`:''}</div></details>`:'';
+  const skillIntel=renderSkillIntelligence(d.skill_intelligence,e);
 
-  document.getElementById('detail').innerHTML=`
-    <div class="detail-head">
-      <div><div class="title">${escapeHtml(pos)}</div>
-        <div class="co">${escapeHtml(co||'Company not identified')}</div>
-        <div style="margin-top:6px"><span class="badge b-${escapeHtml(st)}">${escapeHtml(label(st))}</span>
-          <span style="color:var(--muted);font-size:12px"> · ${escapeHtml(e.entry_id)} · ${escapeHtml(e.rating||'')}</span></div>
-        ${jobUrl==='#'?'<span class="co">Invalid legacy job URL</span>':`<a href="${escapeHtml(jobUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.job_url||'')}</a>`}</div>
-      <div style="text-align:right"><div class="score">${sc}</div>
-        <div style="color:var(--muted);font-size:11px">fit score</div></div>
-    </div>
-    ${staleGuide}${guide}${actions}${review}${activity}
-    <div id="revisebox"></div>
-    ${paper}`;
+  const sidePosting=jobUrl==='#'
+    ? '<div class="counts">Legacy posting URL is unavailable.</div>'
+    : `<a class="btn ghost" href="${escapeHtml(jobUrl)}" target="_blank" rel="noopener noreferrer">Open job posting <span aria-hidden="true">↗</span></a>`;
+  const detailHeader=pageHeader('Application',pos,co||'Company not identified',
+    '<button class="ghost" onclick="showDashboard()">Back to applications</button>');
+  document.getElementById('detail').innerHTML=detailHeader+`
+    <div class="detail-layout">
+      <div class="detail-main">
+        ${staleGuide}${guide}${actions}
+        <div id="revisebox"></div>
+        ${paper}
+        <h2>Skill evidence</h2>${skillIntel}
+        <h2>Quality and review</h2>${atsDetails}${validationDetails}
+        ${review||'<div class="empty">No reviewer audit is available for this record.</div>'}
+        ${activity}
+      </div>
+      <aside class="detail-side" aria-label="Application summary">
+        <section class="panel"><div class="panel-body">
+          <h2 style="margin:0 0 14px">Current state</h2>
+          ${badgeHtml(e)}
+          ${e.needs_update?'<span class="badge b-stale" style="margin-left:5px">Profile changed</span>':''}
+          <div style="margin-top:18px"><div class="score">${sc}</div><div class="counts">Fit score</div></div>
+          <dl style="margin:18px 0 0">
+            <dt class="counts">Application ID</dt><dd style="margin:2px 0 12px">${escapeHtml(e.entry_id)}</dd>
+            <dt class="counts">Fit rating</dt><dd style="margin:2px 0 12px">${escapeHtml(e.rating||'Not rated')}</dd>
+            <dt class="counts">Last updated</dt><dd style="margin:2px 0 12px">${escapeHtml(formatDate(e.updated_at)||'Not recorded')}</dd>
+          </dl>
+          <div class="section-stack">${sidePosting}
+            <button class="red" onclick="delEntry(${jsarg(e.entry_id)})">Delete application</button></div>
+        </div></section>
+      </aside>
+    </div>`;
+}
+
+async function refreshSkill(id,btn){
+  if(btn){btn.disabled=true;btn.textContent='Analyzing…';}
+  const progress=document.getElementById('skill-progress');
+  if(progress){progress.className='progress show';progress.textContent='Starting evidence assessment…';}
+  setOperation('Refreshing skill evidence','Preserving posting requirements and reassessing them against the current profile…');
+  try{
+    const {run_id}=await jpost('/api/entries/'+encodeURIComponent(id)+'/skill-intelligence/refresh');
+    pollSkillRun(run_id,id,'skill');
+  }catch(e){ setOperation('Skill analysis could not start',e.message,'error'); toast('Skill analysis failed: '+e.message,true); await selectEntry(id); }
+}
+async function prepareInterview(id,force,btn){
+  if(btn){btn.disabled=true;btn.textContent='Preparing…';}
+  const progress=document.getElementById('prep-progress');
+  if(progress){progress.className='progress show';progress.textContent='Building a grounded brief…';}
+  setOperation(force?'Regenerating interview brief':'Preparing interview brief',
+    'Using bounded skill evidence and no tracker tools. Cached current briefs return immediately…');
+  try{
+    const res=await jpost('/api/entries/'+encodeURIComponent(id)+'/interview-prep',{force:!!force});
+    if(res.cached){
+      setOperation('Interview brief ready','Using the current cached brief.','success');
+      toast('Using the current cached interview brief'); await selectEntry(id); clearOperation(3500); return;
+    }
+    pollSkillRun(res.run_id,id,'prep');
+  }catch(e){ setOperation('Interview preparation failed',e.message,'error'); toast('Interview preparation failed: '+e.message,true); await selectEntry(id); }
+}
+async function pollSkillRun(runId,id,kind){
+  try{
+    const run=await jget('/api/runs/'+runId);
+    const title=kind==='prep'?'Preparing interview brief':'Refreshing skill evidence';
+    setOperation(title,run.message||'Working…');
+    const progress=document.getElementById(kind==='prep'?'prep-progress':'skill-progress');
+    if(progress) progress.textContent=run.message||'Working…';
+    if(run.status==='running'){ setTimeout(()=>pollSkillRun(runId,id,kind),1000); return; }
+    if(run.status==='error'){ setOperation(title+' failed',run.error,'error'); toast(title+' failed: '+run.error,true); await selectEntry(id); return; }
+    const message=kind==='prep'?'Interview brief ready':'Skill evidence refreshed';
+    setOperation(message,'The application detail has been updated.','success');
+    toast(message); await selectEntry(id); clearOperation(4500);
+  }catch(e){ setOperation('Operation status unavailable',e.message,'error'); toast('Operation failed: '+e.message,true); await selectEntry(id); }
 }
 
 async function act(id, action, btn){
-  if(action==='reject' && !confirm('Mark this draft as not approved? It will be retained and can be reopened.')) return;
-  if(action==='shortlist' && !confirm('Override the fit flag and move this job to your shortlist?')) return;
+  const confirmations={
+    approve:['Approve this draft','Confirm that you reviewed the résumé and cover letter. ApplyAgent will mark them ready to submit, but will not submit them.','Approve draft',false],
+    reject:['Do not approve this draft','The documents and history will be retained. You can reopen the draft later.','Mark not approved',true],
+    submitted:['Mark as submitted','Confirm that you submitted this application yourself. This changes the tracker state only.','Mark submitted',false],
+    shortlist:['Move to shortlist','Override the fit flag and keep this job for an individual drafting decision.','Move to shortlist',false],
+  };
+  if(confirmations[action]){
+    const [title,message,confirmLabel,danger]=confirmations[action];
+    if(!await confirmAction(title,message,confirmLabel,danger)) return;
+  }
   if(btn) btn.disabled=true;
-  try{ await jpost('/api/entries/'+id+'/'+action);
-    toast(action==='approve'?'Approved — ready to submit':action==='reject'?'Rejected'
+  setOperation('Updating application','Applying the requested tracker transition…');
+  try{
+    await jpost('/api/entries/'+encodeURIComponent(id)+'/'+action);
+    const message=action==='approve'?'Approved — ready to submit':action==='reject'?'Draft marked not approved'
       :action==='submitted'?'Marked submitted':action==='shortlist'?'Moved to shortlist'
-      :action==='reopen'?'Reopened for review':'Done');
-    selectEntry(id);
-  }catch(e){ toast('Failed: '+e.message,true); if(btn) btn.disabled=false; }
+      :action==='reopen'?'Reopened for review':'Application updated';
+    setOperation(message,'The application state and valid next actions were refreshed.','success');
+    toast(message); await selectEntry(id); clearOperation(3200);
+  }catch(e){ setOperation('Update failed',e.message,'error'); toast('Failed: '+e.message,true); if(btn) btn.disabled=false; }
 }
 function openPrint(id, doc){ window.open('/api/entries/'+encodeURIComponent(id)+'/print/'+doc,'_blank','noopener'); }
 
+// ---- direct human edit + limited override ---------------------------------
+function startManualEdit(){
+  if(!currentDetail?.spec){ toast('This draft has no editable structured document',true); return; }
+  const box=document.getElementById('revisebox'); if(!box) return;
+  box.innerHTML=`<section class="panel" style="margin:18px 0"><div class="panel-body">
+    <h2 style="margin:0 0 6px">Edit document content directly</h2>
+    <p class="muted">Edit the structured résumé and cover-letter content below. You can delete
+    bullets to shorten the résumé or adjust truthful wording. Saving recomputes page fit, ATS
+    coverage, provenance, and every deterministic rule. It never submits the application.</p>
+    <div class="field"><label for="manual-spec">Application document structure (JSON)</label>
+      <textarea id="manual-spec" rows="28" spellcheck="false"></textarea></div>
+    <div class="actions"><button id="manual-save" onclick="saveManualEdit()">Save and recheck</button>
+      <button class="ghost" onclick="selectEntry(selected)">Cancel</button></div>
+  </div></section>`;
+  const input=document.getElementById('manual-spec');
+  input.value=JSON.stringify(currentDetail.spec,null,2);
+  box.scrollIntoView({behavior:'auto',block:'start'}); input.focus();
+}
+async function saveManualEdit(){
+  const input=document.getElementById('manual-spec'); let spec;
+  try{ spec=JSON.parse(input?.value||''); }
+  catch(e){ toast('The document JSON is invalid: '+e.message,true); input?.focus(); return; }
+  const ok=await confirmAction('Save manual document edits',
+    'Save this version and recompute page fit, ATS coverage, provenance, and validation? The previous version will be archived.',
+    'Save and recheck',false);
+  if(!ok) return;
+  const button=document.getElementById('manual-save'); if(button) button.disabled=true;
+  setOperation('Saving manual edits','Re-rendering the document and recomputing every mechanical check…');
+  try{
+    const result=await jpost('/api/entries/'+encodeURIComponent(selected)+'/documents',
+      {spec,note:'human edited document content'});
+    const fit=result.page_fit?.fits?'within the page limit':'still over the page limit';
+    const blockers=result.blocking_count||0;
+    setOperation('Manual edits saved',`The résumé is ${fit}; ${blockers} blocking validation finding(s).`,'success');
+    toast(`Manual edits saved — ${fit}${blockers?`; ${blockers} finding(s) remain`:''}`,!!blockers);
+    await selectEntry(selected); clearOperation(5000);
+  }catch(e){ setOperation('Manual edit failed',e.message,'error'); toast('Could not save edits: '+e.message,true); if(button) button.disabled=false; }
+}
+async function approveOverride(){
+  if(!currentDetail?.override_eligible){
+    toast('Fix page overflow and deterministic validation findings before overriding',true); return;
+  }
+  const ok=await confirmAction('Override ATS/reviewer thresholds',
+    'Confirm that you personally reviewed the final résumé and cover letter and accept the remaining ATS or reviewer warnings. This cannot bypass deterministic provenance checks, deterministic validation, or the page limit.',
+    'Approve with override',false);
+  if(!ok) return;
+  setOperation('Recording human override','Marking the reviewed documents ready to submit; ApplyAgent still will not submit them…');
+  try{
+    await jpost('/api/entries/'+encodeURIComponent(selected)+'/approve-override',{
+      acknowledged:true,
+      reason:'Candidate personally reviewed the final documents and accepted the remaining ATS/reviewer warnings.'
+    });
+    setOperation('Approved with human override','The exception is recorded in the application history.','success');
+    toast('Approved with a recorded human override'); await selectEntry(selected); clearOperation(4200);
+  }catch(e){ setOperation('Override failed',e.message,'error'); toast('Override failed: '+e.message,true); }
+}
+
 // ---- natural-language revise (agent redoes the application) ----
 function startRevise(){
-  document.getElementById('revisebox').innerHTML=`
-    <div class="guide">Describe the change in plain English — an agent redoes the whole application,
-      keeping every claim grounded in your profile. Examples: “make the cover letter shorter and more
-      enthusiastic”, “emphasise my ML-evaluation and Python work”, “drop anything about 7 years of
-      experience”.</div>
-    <textarea id="revise-input" rows="3" placeholder="What should change?"></textarea>
-    <div class="actions"><button class="amber" id="revise-go" onclick="submitRevise()">↻ Revise application</button>
+  const box=document.getElementById('revisebox'); if(!box) return;
+  box.innerHTML=`<section class="panel" style="margin:18px 0"><div class="panel-body">
+    <h2 style="margin:0 0 6px">Request a revision</h2>
+    <p class="muted">Describe the intended change. The application is regenerated from the same grounded profile evidence and must clear every automated gate again.</p>
+    <div class="field"><label for="revise-input">Revision instructions</label>
+      <textarea id="revise-input" rows="4" placeholder="For example: shorten the cover letter and emphasize my Python model-evaluation work."></textarea></div>
+    <div class="actions"><button id="revise-go" onclick="submitRevise()">Revise application</button>
       <button class="ghost" onclick="selectEntry(selected)">Cancel</button></div>
-    <div class="progress" id="revise-progress"><ul class="stages" id="revise-stages"></ul></div>`;
-  document.getElementById('revisebox').scrollIntoView({behavior:'smooth'});
+    <div class="progress" id="revise-progress" role="status" aria-live="polite"><ul class="stages" id="revise-stages"></ul></div>
+  </div></section>`;
+  box.scrollIntoView({behavior:'auto',block:'start'});
   document.getElementById('revise-input').focus();
 }
 async function submitRevise(){
-  const entryId=selected;
-  const instruction=document.getElementById('revise-input').value.trim();
-  if(!instruction){ toast('Describe the change first',true); return; }
-  document.getElementById('revise-go').disabled=true;
-  document.getElementById('revise-progress').className='progress show';
-  document.getElementById('revise-stages').innerHTML=stagesHtml(REVISE_STAGES,'queued');
-  try{ const {run_id}=await jpost('/api/entries/'+entryId+'/revise',{instruction}); pollRevise(run_id,entryId); }
-  catch(e){ toast('Failed: '+e.message,true); const b=document.getElementById('revise-go'); if(b) b.disabled=false;
-    const p=document.getElementById('revise-progress'); if(p) p.className='progress'; }
+  const entryId=selected; const input=document.getElementById('revise-input');
+  const instruction=(input?.value||'').trim();
+  if(!instruction){ toast('Describe the requested change first',true); input?.focus(); return; }
+  const button=document.getElementById('revise-go'); if(button) button.disabled=true;
+  const progress=document.getElementById('revise-progress'); if(progress) progress.className='progress show';
+  const stages=document.getElementById('revise-stages'); if(stages) stages.innerHTML=stagesHtml(REVISE_STAGES,'queued');
+  setOperation('Revising application','Regenerating both documents from grounded evidence…');
+  try{
+    const {run_id}=await jpost('/api/entries/'+encodeURIComponent(entryId)+'/revise',{instruction});
+    pollRevise(run_id,entryId);
+  }catch(e){ setOperation('Revision could not start',e.message,'error'); toast('Revision failed: '+e.message,true); if(button) button.disabled=false; }
 }
-async function pollRevise(run_id, entryId){
+async function pollRevise(run_id,entryId){
   try{
     const run=await jget('/api/runs/'+run_id);
-    const st=document.getElementById('revise-stages'); if(st) st.innerHTML=stagesHtml(REVISE_STAGES, run.stage);
+    const stage=REVISE_STAGES.find(item=>item[0]===run.stage);
+    setOperation('Revising application',run.message||(stage?stage[1]:'Working…'));
+    const stages=document.getElementById('revise-stages'); if(stages) stages.innerHTML=stagesHtml(REVISE_STAGES,run.stage);
     if(run.status==='running'){ setTimeout(()=>pollRevise(run_id,entryId),1200); return; }
-    if(run.status==='error'){ toast('Error: '+run.error,true); if(selected===entryId) selectEntry(entryId); return; }
-    toast(run.result.review_pass?'Revised — automated review passed; inspect the new draft'
-      :'Revised — automated review still needs attention');
-    if(selected===entryId) selectEntry(entryId); else loadEntries();
-  }catch(e){ toast('Error: '+e.message,true); if(selected===entryId) selectEntry(entryId); }
+    if(run.status==='error'){ setOperation('Revision failed',run.error,'error'); toast('Revision failed: '+run.error,true); if(selected===entryId) await selectEntry(entryId); return; }
+    const passed=Boolean(run.result?.review_pass);
+    setOperation(passed?'Revision ready for review':'Revision saved; approval remains blocked',
+      passed?'Inspect the regenerated documents before approval.':'Open the quality checks and request another targeted change if needed.',
+      passed?'success':'error');
+    toast(passed?'Revision ready for review':'Revision saved, but automated gates still need attention',!passed);
+    if(selected===entryId) await selectEntry(entryId); else await loadEntries();
+    clearOperation(5500);
+  }catch(e){ setOperation('Revision status unavailable',e.message,'error'); toast('Revision status error: '+e.message,true); }
 }
 
 // ---- bulk screening (no drafts; one isolated sub-agent per posting) ----
@@ -570,96 +1257,232 @@ const REFRESH_STAGES = [
   ["drafting","Redrafting documents"], ["reviewing","Re-reviewing draft"],
   ["recording","Saving refreshed draft"], ["done","Done"],
 ];
+function renderScreenResults(items){
+  const el=document.getElementById('screen-results'); if(!el) return;
+  el.innerHTML=(items||[]).map(item=>{
+    const state=item.ok===false?'Failed':item.status==='existing'?'Already tracked':label(item.status||'recorded');
+    const title=item.position||item.url||'Posting';
+    const detail=item.ok===false?(item.error||'Unknown error'):(item.company||item.reason||'');
+    const badgeState=item.ok===false?'flagged':(item.status||'recorded');
+    return `<div class="result-row"><span><b>${escapeHtml(title)}</b><span class="app-company">${escapeHtml(detail)}</span></span>
+      <span class="badge b-${escapeHtml(badgeState)}">${escapeHtml(state)}</span></div>`;
+  }).join('');
+}
 async function startScreen(){
-  const raw=(document.getElementById('screen-urls').value||'').split('\n').map(s=>s.trim()).filter(Boolean);
+  const textarea=document.getElementById('screen-urls');
+  const raw=(textarea?.value||'').split('\n').map(s=>s.trim()).filter(Boolean);
   const urls=[...new Set(raw)];
-  if(!urls.length){ toast('Paste at least one URL',true); return; }
-  if(urls.length<raw.length) toast(`Removed ${raw.length-urls.length} duplicate URL(s) from this batch`);
-  // This confirmation is the human BATCH approval (mirrors the CLI's approve_batch).
-  if(!confirm(`Screen ${urls.length} posting(s)?\n\nEach is fetched and fit-scored in its own `+
-      `isolated sub-agent, then recorded as shortlisted or flagged. No drafts are produced.`)) return;
-  const go=document.getElementById('screen-go'); go.disabled=true;
-  const prog=document.getElementById('screen-progress');
-  prog.className='progress show'; prog.textContent='Screening…';
-  try{ const {run_id}=await jpost('/api/screen',{urls}); pollScreen(run_id, go, prog); }
-  catch(e){ toast('Failed: '+e.message,true); go.disabled=false; prog.className='progress'; prog.textContent=''; }
+  if(!urls.length){ toast('Paste at least one job posting URL',true); textarea?.focus(); return; }
+  if(urls.length<raw.length) toast(`Removed ${raw.length-urls.length} duplicate URL${raw.length-urls.length===1?'':'s'} from this batch`);
+  const ok=await confirmAction('Screen job postings',
+    `Screen ${urls.length} posting${urls.length===1?'':'s'}?\n\nEach posting runs in isolation and is recorded as shortlisted or flagged. This authorizes screening only; no documents are generated or approved.`,
+    'Start screening');
+  if(!ok) return;
+  const go=document.getElementById('screen-go'); if(go) go.disabled=true;
+  const progress=document.getElementById('screen-progress');
+  if(progress){ progress.className='progress show'; progress.textContent=`Starting ${urls.length} screening run${urls.length===1?'':'s'}…`; }
+  renderScreenResults([]);
+  setOperation('Screening job postings',`0 of ${urls.length} complete. Successful results will remain visible if another item fails.`);
+  try{
+    const {run_id}=await jpost('/api/screen',{urls});
+    pollScreen(run_id,go,progress,urls.length);
+  }catch(e){
+    setOperation('Bulk screening could not start',e.message,'error');
+    toast('Screening failed: '+e.message,true); if(go) go.disabled=false;
+  }
 }
-async function pollScreen(run_id, go, prog){
+async function pollScreen(run_id,go,progress,total){
   try{
     const run=await jget('/api/runs/'+run_id);
-    prog.textContent=run.message||'Screening…';
-    if(run.status==='running'){ await loadEntries(); setTimeout(()=>pollScreen(run_id,go,prog),1200); return; }
-    go.disabled=false; prog.className='progress'; prog.textContent='';
-    if(run.status==='error'){ toast('Error: '+run.error,true); return; }
-    const r=run.result;
-    document.getElementById('screen-urls').value='';
+    const partial=run.partial||[];
+    renderScreenResults(partial);
+    const detail=run.message||`${partial.length} of ${total} complete…`;
+    setOperation('Screening job postings',detail);
+    if(progress) progress.textContent=detail;
+    if(run.status==='running'){ await loadEntries(); setTimeout(()=>pollScreen(run_id,go,progress,total),1200); return; }
+    if(go) go.disabled=false;
+    if(run.status==='error'){
+      setOperation('Bulk screening failed',run.error||'The batch did not complete.','error');
+      toast('Bulk screening failed: '+run.error,true); return;
+    }
+    const r=run.result||{};
+    renderScreenResults(r.results||partial);
+    if(progress){ progress.className='progress show'; progress.textContent=`Complete: ${r.shortlisted||0} shortlisted, ${r.flagged||0} flagged, ${r.existing||0} already tracked, ${r.failed||0} failed.`; }
+    const finishedInput=document.getElementById('screen-urls'); if(finishedInput) finishedInput.value='';
     await loadEntries();
-    toast(`Screened ${r.count}: ${r.shortlisted} shortlisted ★, ${r.flagged} flagged ⚑`+
-      (r.existing?`, ${r.existing} already tracked`:``)+(r.failed?`, ${r.failed} failed`:``),r.failed>0);
-  }catch(e){ toast('Error: '+e.message,true); go.disabled=false; prog.className='progress'; prog.textContent=''; }
+    setOperation('Bulk screening complete',
+      `${r.shortlisted||0} shortlisted · ${r.flagged||0} flagged · ${r.existing||0} already tracked · ${r.failed||0} failed`,
+      r.failed?'error':'success');
+    toast(`Screened ${r.count||total}: ${r.shortlisted||0} shortlisted, ${r.flagged||0} flagged${r.failed?`, ${r.failed} failed`:''}`,Boolean(r.failed));
+    clearOperation(6000);
+  }catch(e){
+    setOperation('Bulk screening status unavailable',e.message,'error');
+    toast('Screening status error: '+e.message,true); if(go) go.disabled=false;
+  }
 }
-async function draftShortlisted(id, btn){
-  btn.disabled=true; btn.textContent='Drafting…';
-  document.getElementById('draft-shortlist-progress').className='progress show';
-  document.getElementById('draft-shortlist-stages').innerHTML=stagesHtml(APPLY_STAGES,'queued');
-  toast('Drafting started — updating this shortlist entry');
-  try{ const {run_id}=await jpost('/api/entries/'+id+'/draft'); pollDraftShortlisted(run_id,id); }
-  catch(e){ toast('Failed: '+e.message,true); selectEntry(id); }
+async function draftShortlisted(id,btn){
+  if(btn){ btn.disabled=true; btn.textContent='Drafting…'; }
+  const progress=document.getElementById('draft-shortlist-progress'); if(progress) progress.className='progress show';
+  const stages=document.getElementById('draft-shortlist-stages'); if(stages) stages.innerHTML=stagesHtml(APPLY_STAGES,'queued');
+  setOperation('Drafting shortlisted application','Rechecking fit before creating documents for this tracked posting…');
+  try{
+    const {run_id}=await jpost('/api/entries/'+encodeURIComponent(id)+'/draft');
+    pollDraftShortlisted(run_id,id);
+  }catch(e){ setOperation('Drafting could not start',e.message,'error'); toast('Drafting failed: '+e.message,true); await selectEntry(id); }
 }
-async function pollDraftShortlisted(run_id, id){
+async function pollDraftShortlisted(run_id,id){
   try{
     const run=await jget('/api/runs/'+run_id);
-    const st=document.getElementById('draft-shortlist-stages');
-    if(st) st.innerHTML=stagesHtml(APPLY_STAGES,run.stage);
+    const stage=APPLY_STAGES.find(item=>item[0]===run.stage);
+    setOperation('Drafting shortlisted application',run.message||(stage?stage[1]:'Working…'));
+    const stages=document.getElementById('draft-shortlist-stages'); if(stages) stages.innerHTML=stagesHtml(APPLY_STAGES,run.stage);
     if(run.status==='running'){ setTimeout(()=>pollDraftShortlisted(run_id,id),1200); return; }
-    if(run.status==='error'){ toast('Error: '+run.error,true); selectEntry(id); return; }
-    await loadEntries(); selectEntry(id);
-    toast(run.result.status==='pending_review'?(run.result.review_pass?'Draft cleared automated review — same entry updated'
-      :'Draft updated, but automated review still needs attention')
-      :'Entry flagged after re-check — no draft created');
-  }catch(e){ toast('Error: '+e.message,true); selectEntry(id); }
+    if(run.status==='error'){ setOperation('Drafting failed',run.error,'error'); toast('Drafting failed: '+run.error,true); await selectEntry(id); return; }
+    await loadEntries(); await selectEntry(id);
+    const result=run.result||{};
+    const message=result.status==='pending_review'
+      ?(result.review_pass?'Draft ready for review':'Draft saved; approval remains blocked')
+      :'Fit changed — the application was flagged and no draft was created';
+    setOperation(message,'The existing shortlist record was updated in place.','success');
+    toast(message,result.review_pass===false); clearOperation(5000);
+  }catch(e){ setOperation('Drafting status unavailable',e.message,'error'); toast('Drafting status error: '+e.message,true); }
 }
 
 // ---- refresh stale drafts (profile changed) ----
 async function refreshEntry(id){
   const btn=document.querySelector('[data-refresh-entry]'); if(btn){btn.disabled=true;btn.textContent='Refreshing…';}
-  document.getElementById('refresh-progress').className='progress show';
-  document.getElementById('refresh-stages').innerHTML=stagesHtml(REFRESH_STAGES,'queued');
-  try{ const {run_id}=await jpost('/api/entries/'+id+'/refresh'); pollRefresh(run_id, id); }
-  catch(e){ toast('Failed: '+e.message,true); selectEntry(id); }
+  const progress=document.getElementById('refresh-progress'); if(progress) progress.className='progress show';
+  const stages=document.getElementById('refresh-stages'); if(stages) stages.innerHTML=stagesHtml(REFRESH_STAGES,'queued');
+  setOperation('Refreshing stale draft','Re-scoring against the current profile. The existing draft will be archived.');
+  try{
+    const {run_id}=await jpost('/api/entries/'+encodeURIComponent(id)+'/refresh');
+    pollRefresh(run_id,id);
+  }catch(e){ setOperation('Refresh could not start',e.message,'error'); toast('Refresh failed: '+e.message,true); await selectEntry(id); }
 }
-async function pollRefresh(run_id, id){
+async function pollRefresh(run_id,id){
   try{
     const run=await jget('/api/runs/'+run_id);
-    const st=document.getElementById('refresh-stages'); if(st) st.innerHTML=stagesHtml(REFRESH_STAGES, run.stage);
+    const stage=REFRESH_STAGES.find(item=>item[0]===run.stage);
+    setOperation('Refreshing stale draft',run.message||(stage?stage[1]:'Working…'));
+    const stages=document.getElementById('refresh-stages'); if(stages) stages.innerHTML=stagesHtml(REFRESH_STAGES,run.stage);
     if(run.status==='running'){ setTimeout(()=>pollRefresh(run_id,id),1200); return; }
-    if(run.status==='error'){ toast('Error: '+run.error,true); selectEntry(id); return; }
-    const r=run.result;
-    toast(r.below_threshold?'Refreshed — ⚠ now below the fit threshold'
-      :r.review_pass?'Refreshed — automated review passed; inspect the new draft'
-      :'Refreshed — automated review still needs attention');
-    selectEntry(id);
-  }catch(e){ toast('Error: '+e.message,true); selectEntry(id); }
+    if(run.status==='error'){ setOperation('Draft refresh failed',run.error,'error'); toast('Refresh failed: '+run.error,true); await selectEntry(id); return; }
+    const r=run.result||{};
+    await loadEntries(); await selectEntry(id);
+    const message=r.below_threshold?'Refreshed; fit is now below threshold'
+      :r.review_pass?'Refreshed draft ready for review':'Refreshed draft saved; approval remains blocked';
+    setOperation(message,'The old document version remains in application history.','success');
+    toast(message,!r.review_pass); clearOperation(5000);
+  }catch(e){ setOperation('Refresh status unavailable',e.message,'error'); toast('Refresh status error: '+e.message,true); }
 }
 async function refreshAll(n){
-  // This confirmation is the human BATCH approval; refreshed drafts always
-  // come back as Pending review — bulk never promotes to ready-to-submit.
-  if(!confirm(`Refresh ${n} stale draft(s) against your current profile?\n\nOld drafts are `+
-      `archived as versions. Results return to Pending review (2–4 LLM calls each, depending on repair).`)) return;
-  toast('Refreshing stale drafts…');
-  try{ const {run_id}=await jpost('/api/refresh-all'); pollRefreshAll(run_id); }
-  catch(e){ toast('Failed: '+e.message,true); }
+  const ok=await confirmAction('Refresh stale drafts',
+    `Refresh ${n} stale draft${n===1?'':'s'} against the current profile?\n\nEach old draft is archived. Every refreshed result returns to Pending review and still requires individual document approval.`,
+    'Refresh drafts');
+  if(!ok) return;
+  setOperation('Refreshing stale drafts',`0 of ${n} complete. Successful drafts remain saved if another item fails.`);
+  try{
+    const {run_id}=await jpost('/api/refresh-all');
+    pollRefreshAll(run_id,n);
+  }catch(e){ setOperation('Bulk refresh could not start',e.message,'error'); toast('Bulk refresh failed: '+e.message,true); }
 }
-async function pollRefreshAll(run_id){
+async function pollRefreshAll(run_id,total){
   try{
     const run=await jget('/api/runs/'+run_id);
-    if(run.status==='running'){ await loadEntries(); setTimeout(()=>pollRefreshAll(run_id),1500); return; }
-    if(run.status==='error'){ toast('Error: '+run.error,true); return; }
-    const r=run.result;
+    const done=(run.partial||[]).length;
+    setOperation('Refreshing stale drafts',run.message||`${done} of ${total} complete…`);
+    if(run.status==='running'){ await loadEntries(); setTimeout(()=>pollRefreshAll(run_id,total),1500); return; }
+    if(run.status==='error'){ setOperation('Bulk refresh failed',run.error,'error'); toast('Bulk refresh failed: '+run.error,true); return; }
+    const r=run.result||{};
     await loadEntries();
-    if(selected) selectEntry(selected);
-    toast(`Refreshed ${r.refreshed}/${r.count} draft(s) — review each before approving`);
-  }catch(e){ toast('Error: '+e.message,true); }
+    if(currentView==='overview') await showOverview(false);
+    else if(currentView==='applications') await showDashboard();
+    else if(currentView==='detail'&&selected) await selectEntry(selected);
+    setOperation('Stale draft refresh complete',`${r.refreshed||0} of ${r.count||total} refreshed. Review each draft individually.`,'success');
+    toast(`Refreshed ${r.refreshed||0}/${r.count||total} drafts — review each before approving`,(r.failed||0)>0);
+    clearOperation(6000);
+  }catch(e){ setOperation('Bulk refresh status unavailable',e.message,'error'); toast('Bulk refresh status error: '+e.message,true); }
+}
+
+// ---- Career Intelligence: deterministic patterns across tracked applications ----
+let careerRole='';
+async function showCareer(role=careerRole){
+  if(!canLeaveProfile()) return;
+  selected=null; profileDirty=false; careerRole=role||''; setView('career');
+  document.getElementById('detail').innerHTML='<div class="empty">Loading Career Intelligence…</div>';
+  try{ const q=careerRole?'?role_family='+encodeURIComponent(careerRole):'';
+    window._careerData=await jget('/api/career-intelligence'+q); renderCareer(); }
+  catch(e){ document.getElementById('detail').innerHTML=`<div class="empty">Career Intelligence could not be loaded.<br>${escapeHtml(e.message)}<br><button onclick="showCareer()">Retry</button></div>`; }
+}
+function patternDetails(item){
+  const apps=(item.contributing_applications||[]).map(a=>`<li><button class="ghost" style="padding:3px 7px" onclick="selectEntry(${jsarg(a.entry_id)})">${escapeHtml(a.position||a.entry_id)}</button>
+    <b>${escapeHtml(a.company||'')}</b> · ${escapeHtml(a.importance)} · ${escapeHtml(evidenceLabel(a.evidence_state))}<br>
+    <span class="counts">${escapeHtml(a.raw_requirement||'')}</span></li>`).join('');
+  return `<details class="skill-more"><summary>Show contributing applications</summary><div class="body"><ul>${apps}</ul></div></details>`;
+}
+function patternCard(item){
+  return `<div class="intel-card"><h3>${escapeHtml(item.canonical_skill)}</h3>
+    <div class="counts">${item.application_count} application(s) · ${item.required_count} required ·
+      ${item.strong_count} strong · ${item.partial_count} partial · ${item.not_evidenced_count} not evidenced</div>
+    ${patternDetails(item)}</div>`;
+}
+function renderCareer(){
+  const d=window._careerData||{}; const focus=d.recommended_focus;
+  const opts=['',...(d.available_role_families||[])].map(f=>`<option value="${escapeHtml(f)}" ${f===careerRole?'selected':''}>${escapeHtml(f||'All target roles')}</option>`).join('');
+  const stats=[['analyzed_count','Analyzed'],['pending_count','Awaiting analysis'],['stale_count','Stale evidence'],['unavailable_count','Unavailable']]
+    .map(([k,l])=>`<div class="stat ${d[k]?'warn':''}"><div class="n">${d[k]||0}</div><div class="l">${l}</div></div>`).join('');
+  const strengths=(d.top_strengths||[]).map(patternCard).join('')||'<div class="intel-card counts">No evidenced strengths are available yet.</div>';
+  const gaps=(d.recurring_gaps||[]).map(patternCard).join('')||'<div class="intel-card counts">No recurring gap appears in two or more tracked applications.</div>';
+  const focusHtml=focus?`<div class="intel-card focus-card"><h3>Highest-return focus: ${escapeHtml(focus.canonical_skill)}</h3>
+    <p>${escapeHtml(focus.explanation||'')}</p>${patternDetails(focus)}</div>`:
+    '<div class="intel-card focus-card"><h3>Highest-return focus</h3><p class="counts">Track and analyze more applications to identify a recurring preparation priority.</p></div>';
+  const rows=(d.all_skills||[]).map(s=>`<div class="skill-row"><div class="skill-head"><span class="skill-title">${escapeHtml(s.canonical_skill)}</span>
+    <span class="mini-badge">${escapeHtml((s.skill_type||s.category).replaceAll('_',' '))}</span><span class="counts">${s.application_count} application(s) · ${s.required_count} required · ${s.strong_count} strong · ${s.partial_count} partial · ${s.not_evidenced_count} not evidenced</span></div>${patternDetails(s)}</div>`).join('');
+  const partial=d.unavailable_count?`<div class="guide warn">${d.unavailable_count} application(s) could not be fully analyzed. They remain tracked and can be retried from their detail pages.</div>`:'';
+  const stale=d.stale_count?`<div class="guide warn">${d.stale_count} analysis result(s) use an older profile or extractor. Retired results are excluded from patterns until they are re-analyzed.</div>`:'';
+  const roleControl=`<label for="career-role" class="field-label" style="margin:0">Target role</label>
+    <select id="career-role" class="career-select" onchange="showCareer(this.value)">${opts}</select>`;
+  document.getElementById('detail').innerHTML=
+    pageHeader('Career Intelligence','Real skills across your target roles',
+      'Source-backed candidate capabilities only—company products, navigation, legal copy, and contextual nouns are excluded.',
+      roleControl)+
+    `${partial}${stale}<div class="dash-stats">${stats}</div>
+    ${focusHtml}
+    <h2>Top evidenced strengths</h2><div class="career-grid">${strengths}</div>
+    <h2>Recurring gaps <span class="counts">across tracked applications</span></h2><div class="career-grid">${gaps}</div>
+    <details open><summary>All tracked skills</summary><div class="body">${rows||'<div class="empty">No analyzed skill patterns yet.</div>'}</div></details>
+    ${d.pending_count?`<div class="notice"><b>${d.pending_count} existing application${d.pending_count===1?'':'s'} await analysis.</b>
+      Opening this page never starts work. Backfill reuses stored posting text where available.
+      <div class="actions"><button id="backfill-btn" onclick="startBackfill(${d.pending_count},this)">Analyze existing applications</button></div>
+      <div class="progress" id="backfill-progress" role="status" aria-live="polite"></div></div>`:''}`
+}
+async function startBackfill(n,btn){
+  const ok=await confirmAction('Analyze existing applications',
+    `Analyze ${n} legacy application${n===1?'':'s'} for Career Intelligence?\n\nStored job text is reused where available. Each result is isolated, and partial successes remain saved.`,
+    'Start analysis');
+  if(!ok) return;
+  if(btn){btn.disabled=true;btn.textContent='Analyzing…';}
+  const progress=document.getElementById('backfill-progress');
+  if(progress){progress.className='progress show';progress.textContent='Starting analysis…';}
+  setOperation('Analyzing existing applications',`0 of ${n} complete…`);
+  try{
+    const {run_id}=await jpost('/api/career-intelligence/backfill');
+    pollBackfill(run_id,n);
+  }catch(e){ setOperation('Career analysis could not start',e.message,'error'); toast('Backfill failed: '+e.message,true); await showCareer(); }
+}
+async function pollBackfill(runId,total){
+  try{
+    const run=await jget('/api/runs/'+runId);
+    const done=(run.partial||[]).length;
+    setOperation('Analyzing existing applications',run.message||`${done} of ${total} complete…`);
+    const progress=document.getElementById('backfill-progress'); if(progress) progress.textContent=run.message||'Analyzing existing applications…';
+    if(run.status==='running'){ setTimeout(()=>pollBackfill(runId,total),1200); return; }
+    if(run.status==='error'){ setOperation('Career analysis failed',run.error,'error'); toast('Backfill failed: '+run.error,true); await showCareer(); return; }
+    const r=run.result||{};
+    setOperation('Career analysis complete',`${r.analyzed||0} analyzed · ${r.unavailable||0} unavailable · ${r.failed||0} failed`,r.failed?'error':'success');
+    toast(`Analyzed ${r.analyzed||0}; ${r.unavailable||0} unavailable; ${r.failed||0} failed`,Boolean(r.failed));
+    await showCareer(); clearOperation(6000);
+  }catch(e){ setOperation('Career analysis status unavailable',e.message,'error'); toast('Backfill status error: '+e.message,true); await showCareer(); }
 }
 
 // ---- dashboard: every application in one table ----
@@ -667,10 +1490,17 @@ let dashFilter='all', dashSort={key:'updated_at',dir:-1};
 
 async function showDashboard(){
   if(!canLeaveProfile()) return;
-  selected=null;
-  currentView='dashboard'; profileDirty=false;
-  try{ const data=await jget('/api/entries'); window._dashEntries=(data.entries||[]); renderDashboard(); }
-  catch(e){ toast('Could not load dashboard: '+e.message,true); }
+  selected=null; profileDirty=false; setView('applications');
+  document.getElementById('detail').innerHTML='<div class="empty">Loading applications…</div>';
+  try{
+    const data=await jget('/api/entries');
+    window._dashEntries=(data.entries||[]);
+    sidebarEntries=window._dashEntries.slice().reverse();
+    renderDashboard();
+  }catch(e){
+    document.getElementById('detail').innerHTML=`<div class="empty"><h2>Applications could not be loaded</h2>
+      <p>${escapeHtml(e.message)}</p><button onclick="showDashboard()">Try again</button></div>`;
+  }
 }
 function setFilter(f){ dashFilter=f; renderDashboard(); }
 function setSort(k){ if(dashSort.key===k) dashSort.dir*=-1; else dashSort={key:k,dir:1}; renderDashboard(); }
@@ -679,75 +1509,89 @@ function renderDashboard(){
   const all=window._dashEntries||[];
   const counts={}; all.forEach(e=>counts[e.status]=(counts[e.status]||0)+1);
   const staleN=all.filter(e=>e.needs_update&&e.has_documents&&['pending_review','ready_to_submit'].includes(e.status)).length;
-  let rows=dashFilter==='all'?all.slice():all.filter(e=>e.status===dashFilter);
+  const query=(document.getElementById('entry-search')?.value||window._appSearch||'').trim().toLowerCase();
+  window._appSearch=query;
+  let rows=(dashFilter==='all'?all.slice():all.filter(e=>e.status===dashFilter))
+    .filter(e=>!query||[e.position,e.company,e.status,e.entry_id].some(v=>String(v||'').toLowerCase().includes(query)));
   const k=dashSort.key;
   rows.sort((a,b)=>{ let x=a[k],y=b[k]; if(k==='score'){x=x??-1;y=y??-1;}
     x=x==null?'':x; y=y==null?'':y; return (x<y?-1:x>y?1:0)*dashSort.dir; });
 
-  const arrow=k=>dashSort.key===k?(dashSort.dir<0?' ▾':' ▴'):'';
+  const arrow=key=>dashSort.key===key?(dashSort.dir<0?' ↓':' ↑'):'';
   const stat=(n,l,warn=false)=>`<div class="stat${warn?' warn':''}"><div class="n">${n}</div><div class="l">${l}</div></div>`;
-  const filters=['all',...Object.keys(counts)].map(s=>
-    `<span class="chip ${dashFilter===s?'on':''}" onclick="setFilter('${s}')">${s==='all'?'All':label(s)} ${s==='all'?all.length:counts[s]}</span>`).join('');
+  const preferred=['all','pending_review','ready_to_submit','shortlisted','submitted','interviewing','offer','declined','rejected','flagged','ghosted','recorded'];
+  const filters=preferred.filter(s=>s==='all'||counts[s]).map(s=>
+    `<button class="chip ${dashFilter===s?'on':''}" onclick="setFilter('${s}')" aria-pressed="${dashFilter===s}">
+      ${s==='all'?'All':escapeHtml(label(s))} ${s==='all'?all.length:counts[s]}</button>`).join('');
 
-  const body = rows.length ? rows.map(e=>{
-    const sc=(typeof e.score==='number')?Math.round(e.score*100)+'%':'—';
-    const pos=e.position||'(role not identified)';
-    const co=e.company&&e.company!=='Unknown'?e.company:'';
-    const upd=(e.updated_at||'').slice(0,10);
+  const body=rows.length?rows.map(e=>{
+    const sc=typeof e.score==='number'?Math.round(e.score*100)+'%':'—';
+    const pos=e.position||'Role not identified';
+    const co=e.company&&e.company!=='Unknown'?e.company:'Company not identified';
+    const upd=(e.updated_at||'').slice(0,10)||'—';
     const docs=e.has_documents
-      ? `<a class="doclink" href="/api/entries/${encodeURIComponent(e.entry_id)}/print/resume" target="_blank" rel="noopener noreferrer">CV</a>`+
-        `<a class="doclink" href="/api/entries/${encodeURIComponent(e.entry_id)}/print/cover_letter" target="_blank" rel="noopener noreferrer">Cover</a>`
-      : '<span class="co">—</span>';
+      ? `<a class="doclink" href="/api/entries/${encodeURIComponent(e.entry_id)}/print/resume" target="_blank" rel="noopener noreferrer">Résumé</a>
+         <a class="doclink" href="/api/entries/${encodeURIComponent(e.entry_id)}/print/cover_letter" target="_blank" rel="noopener noreferrer">Letter</a>`
+      : '<span class="counts">No drafts</span>';
     const allowed=e.allowed_statuses||[];
     const statusControl=allowed.length
-      ? `<select onchange="dashSetStatus(${jsarg(e.entry_id)},this.value,this)">
-          <option value="${escapeHtml(e.status)}" selected disabled>${escapeHtml(label(e.status))}</option>
+      ? `<label class="field-label" style="position:absolute;width:1px;height:1px;overflow:hidden" for="status-${escapeHtml(e.entry_id)}">Next status for ${escapeHtml(pos)}</label>
+         <select id="status-${escapeHtml(e.entry_id)}" onchange="dashSetStatus(${jsarg(e.entry_id)},this.value,this)">
+          <option value="" selected disabled>${escapeHtml(label(e.status))} — choose next</option>
           ${allowed.map(s=>`<option value="${escapeHtml(s)}">${escapeHtml(label(s))}</option>`).join('')}</select>`
-      : `<span class="badge b-${escapeHtml(e.status)}">${escapeHtml(label(e.status))}</span>`;
+      : badgeHtml(e);
     return `<tr>
-      <td><div class="role" onclick="selectEntry(${jsarg(e.entry_id)})">${escapeHtml(pos)}
-        ${e.needs_update&&e.has_documents?'<span class="badge b-stale">⟳</span>':''}</div>
-        <div class="co">${escapeHtml(co||'—')} · ${escapeHtml(e.entry_id)}</div></td>
-      <td>${safeUrl(e.job_url)==='#'?'<span class="co">invalid URL</span>':`<a class="joblink" href="${escapeHtml(safeUrl(e.job_url))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(e.job_url)}">↗ posting</a>`}</td>
-      <td>${docs}</td>
-      <td>${statusControl}</td>
-      <td>${sc}</td>
-      <td class="co">${upd}</td></tr>`;
-  }).join('') : `<tr><td colspan="6" class="dash-empty">No applications in this view.</td></tr>`;
+      <td data-label="Application"><button class="role-button" onclick="selectEntry(${jsarg(e.entry_id)})">${escapeHtml(pos)}</button>
+        <div class="co">${escapeHtml(co)} · ${escapeHtml(e.entry_id)}</div>
+        ${e.needs_update&&e.has_documents?'<span class="badge b-stale" style="margin-top:6px">Profile changed</span>':''}</td>
+      <td data-label="Posting">${safeUrl(e.job_url)==='#'?'<span class="counts">Unavailable</span>':`<a href="${escapeHtml(safeUrl(e.job_url))}" target="_blank" rel="noopener noreferrer">Open <span aria-hidden="true">↗</span></a>`}</td>
+      <td data-label="Documents">${docs}</td>
+      <td data-label="Status">${statusControl}</td>
+      <td data-label="Fit">${sc}</td>
+      <td data-label="Updated" class="co">${escapeHtml(upd)}</td></tr>`;
+  }).join(''):`<tr><td colspan="6" class="dash-empty">No applications match this view.</td></tr>`;
 
-  document.getElementById('detail').innerHTML=`
-    <div class="dash-head"><div class="title">📊 Application tracker</div>
-      <div class="dash-filters">${filters}</div>
-      <button id="email-btn" onclick="checkEmail()">✉ Check email</button>
-      <button class="ghost" onclick="goHome()">← Back</button></div>
-    <div id="sugg-panel" class="sugg-panel">${renderSuggestions()}</div>
+  const staleNotice=staleN?`<div class="notice warn"><b>${staleN} stale draft${staleN===1?'':'s'}.</b>
+    Profile changes never regenerate documents automatically. Refresh them from Overview or their application detail.</div>`:'';
+  document.getElementById('detail').innerHTML=
+    pageHeader('Applications','Application tracker','Review drafts, record employer outcomes, and see only the next statuses allowed by the tracker.',
+      '<button class="ghost" id="email-btn" onclick="checkEmail()">Check email</button><button onclick="showNewApplication()">New application</button>')+
+    `<div id="sugg-panel" class="sugg-panel">${renderSuggestions()}</div>${staleNotice}
     <div class="dash-stats">
-      ${stat(all.length,'Total')}
-      ${stat(counts['interviewing']||0,'Interviewing')}
-      ${stat(counts['offer']||0,'Offers')}
-      ${stat(counts['submitted']||0,'Submitted')}
-      ${stat(staleN,'Stale',staleN>0)}
+      ${stat(all.length,'Total')}${stat(counts.interviewing||0,'Interviewing')}
+      ${stat(counts.offer||0,'Offers')}${stat(counts.submitted||0,'Submitted')}
+      ${stat(staleN,'Profile changed',staleN>0)}
+    </div>
+    <div class="toolbar">
+      <div class="search"><label for="entry-search">Search applications</label>
+        <input type="text" id="entry-search" value="${escapeHtml(window._appSearch||'')}" placeholder="Role, company, status, or ID" oninput="window._appSearch=this.value;renderDashboard()"></div>
+      <div class="dash-filters" aria-label="Filter by status">${filters}</div>
     </div>
     <div class="tbl-wrap"><table class="dash">
       <thead><tr>
-        <th onclick="setSort('position')">Role / Company${arrow('position')}</th>
-        <th>Job</th><th>Docs</th>
-        <th onclick="setSort('status')">Status${arrow('status')}</th>
-        <th onclick="setSort('score')">Fit${arrow('score')}</th>
-        <th onclick="setSort('updated_at')">Updated${arrow('updated_at')}</th>
-      </tr></thead>
-      <tbody>${body}</tbody>
+        <th><button class="sort-button" onclick="setSort('position')">Application${arrow('position')}</button></th>
+        <th>Posting</th><th>Documents</th>
+        <th><button class="sort-button" onclick="setSort('status')">Status${arrow('status')}</button></th>
+        <th><button class="sort-button" onclick="setSort('score')">Fit${arrow('score')}</button></th>
+        <th><button class="sort-button" onclick="setSort('updated_at')">Updated${arrow('updated_at')}</button></th>
+      </tr></thead><tbody>${body}</tbody>
     </table></div>`;
 }
-async function dashSetStatus(id, status, control){
-  if(['offer','declined','ghosted'].includes(status)&&!confirm(`Mark this application ${label(status)}? This is a terminal outcome.`)){
-    if(control) control.selectedIndex=0; return; }
+async function dashSetStatus(id,status,control){
+  if(['offer','declined','ghosted'].includes(status)){
+    const ok=await confirmAction('Record employer outcome',
+      `Mark this application as ${label(status)}? This is a terminal employer outcome and remains in status history.`,
+      'Record '+label(status),status==='declined');
+    if(!ok){ if(control) control.value=''; return; }
+  }
   if(control) control.disabled=true;
-  try{ const updated=await jpost('/api/entries/'+id+'/status',{status});
-    toast('Status → '+label(status));
+  setOperation('Updating employer status','Applying a server-approved transition…');
+  try{
+    const updated=await jpost('/api/entries/'+encodeURIComponent(id)+'/status',{status});
     const e=(window._dashEntries||[]).find(x=>x.entry_id===id); if(e) Object.assign(e,updated);
-    renderDashboard();
-  }catch(err){ toast('Failed: '+err.message,true); showDashboard(); }
+    setOperation('Status updated','Application is now '+label(status)+'.','success');
+    toast('Status updated to '+label(status)); renderDashboard(); clearOperation(3000);
+  }catch(err){ setOperation('Status update failed',err.message,'error'); toast('Failed: '+err.message,true); showDashboard(); }
 }
 
 // ---- email-driven status sync (auto-apply verified senders, propose the rest) ----
@@ -781,34 +1625,50 @@ function renderSuggestions(){
 function refreshSuggPanel(){ const el=document.getElementById('sugg-panel'); if(el) el.innerHTML=renderSuggestions(); }
 
 async function checkEmail(){
-  const btn=document.getElementById('email-btn'); if(btn){btn.disabled=true;btn.textContent='Checking…';}
-  try{ const {run_id}=await jpost('/api/email/sync'); await pollEmail(run_id); }
-  catch(e){ toast('Failed: '+e.message,true); }
-  finally{ const b=document.getElementById('email-btn'); if(b){b.disabled=false;b.textContent='✉ Check email';} }
+  const btn=document.getElementById('email-btn'); if(btn){btn.disabled=true;btn.textContent='Checking email…';}
+  setOperation('Checking employer email','Reading unread message envelopes and safely classifying matched messages…');
+  try{
+    const {run_id}=await jpost('/api/email/sync');
+    await pollEmail(run_id);
+  }catch(e){ setOperation('Email check failed',e.message,'error'); toast('Email check failed: '+e.message,true); }
+  finally{ const current=document.getElementById('email-btn'); if(current){current.disabled=false;current.textContent='Check email';} }
 }
 async function pollEmail(run_id){
-  const run=await jget('/api/runs/'+run_id);
-  if(run.status==='running'){ await new Promise(r=>setTimeout(r,1200)); return pollEmail(run_id); }
-  if(run.status==='error'){ toast('Error: '+run.error,true); return; }
-  emailSync=run.result;
-  const c=emailSync.counts;
-  await showDashboard();  // reloads entries (auto-applied statuses) + re-renders, keeps emailSync
-  toast(`Email: ${c.applied} auto-updated, ${c.suggestions} to confirm, ${c.unmatched} unmatched`);
+  try{
+    const run=await jget('/api/runs/'+run_id);
+    setOperation('Checking employer email',run.message||'Classifying unread messages. This can take a few minutes when the model is rate-limited…');
+    if(run.status==='running'){ setTimeout(()=>pollEmail(run_id),1200); return; }
+    if(run.status==='error'){ setOperation('Email check failed',run.error,'error'); toast('Email check failed: '+run.error,true); return; }
+    emailSync=run.result||{applied:[],suggestions:[],unmatched:[],counts:{}};
+    const c=emailSync.counts||{};
+    setOperation('Email check complete',`${c.applied||0} safely auto-updated · ${c.suggestions||0} need confirmation · ${c.unmatched||0} unmatched`,'success');
+    await showDashboard();
+    toast(`Email: ${c.applied||0} auto-updated, ${c.suggestions||0} to confirm, ${c.unmatched||0} unmatched`);
+    clearOperation(6000);
+  }catch(e){ setOperation('Email check status unavailable',e.message,'error'); toast('Email status error: '+e.message,true); }
 }
-async function confirmSugg(entryId, status, messageId){
-  try{ const updated=await jpost('/api/entries/'+entryId+'/status',{status});
-    await jpost('/api/email/dismiss/'+messageId);           // mark read so it won't resurface
+async function confirmSugg(entryId,status,messageId){
+  const ok=await confirmAction('Confirm email suggestion',
+    `Confirm the suggested status “${label(status)}” for this application? The matched message will then be marked read.`,
+    'Confirm status',status==='declined');
+  if(!ok) return;
+  setOperation('Confirming email suggestion','Applying the tracker transition and marking the message read…');
+  try{
+    const updated=await jpost('/api/entries/'+encodeURIComponent(entryId)+'/status',{status});
+    await jpost('/api/email/dismiss/'+encodeURIComponent(messageId));
     if(emailSync) emailSync.suggestions=emailSync.suggestions.filter(s=>s.message_id!==messageId);
     const e=(window._dashEntries||[]).find(x=>x.entry_id===entryId); if(e) Object.assign(e,updated);
-    toast('Confirmed → '+label(status)); renderDashboard();
-  }catch(e){ toast('Failed: '+e.message,true); }
+    setOperation('Suggestion confirmed','Application is now '+label(status)+'.','success');
+    toast('Confirmed '+label(status)); renderDashboard(); clearOperation(3500);
+  }catch(e){ setOperation('Suggestion confirmation failed',e.message,'error'); toast('Failed: '+e.message,true); }
 }
 async function dismissSugg(messageId){
-  try{ await jpost('/api/email/dismiss/'+messageId);
+  try{
+    await jpost('/api/email/dismiss/'+encodeURIComponent(messageId));
     if(emailSync) emailSync.suggestions=emailSync.suggestions.filter(s=>s.message_id!==messageId);
     if(emailSync) emailSync.unmatched=(emailSync.unmatched||[]).filter(s=>s.message_id!==messageId);
-    refreshSuggPanel(); toast('Dismissed');
-  }catch(e){ toast('Failed: '+e.message,true); }
+    refreshSuggPanel(); toast('Suggestion dismissed');
+  }catch(e){ toast('Dismiss failed: '+e.message,true); }
 }
 
 // ---- profile editor (structured KB — saved via the profile agent, a gated write) ----
@@ -818,24 +1678,35 @@ const esc=s=>escapeHtml(s==null?'':String(s));
 
 async function showProfile(){
   if(!canLeaveProfile()) return;
-  selected=null; await loadEntries();
-  try{ const data=await jget('/api/profile');
-    currentView='profile'; profileDirty=false;
-    profileDoc=data.profile; profileKb=data.kb_chunks||0; profileMeta=data.meta||{}; renderProfileForm(profileMeta);
-  }catch(e){ toast('Could not load profile: '+e.message,true); }
+  selected=null; setView('profile');
+  document.getElementById('detail').innerHTML='<div class="empty">Loading profile…</div>';
+  await loadEntries();
+  try{
+    const data=await jget('/api/profile');
+    profileDirty=false; profileDoc=data.profile; profileKb=data.kb_chunks||0; profileMeta=data.meta||{};
+    renderProfileForm(profileMeta);
+  }catch(e){
+    document.getElementById('detail').innerHTML=`<div class="empty"><h2>Profile could not be loaded</h2><p>${escapeHtml(e.message)}</p>
+      <button onclick="showProfile()">Try again</button></div>`;
+  }
 }
 
+let formFieldSerial=0;
 function fld(dp,label_,val,req=false,ph=''){
-  return `<div class="field"><label>${label_}${req?' <span class="req">*</span>':''}</label>
-    <input type="text" data-p="${dp}" value="${esc(val)}" placeholder="${esc(ph)}"></div>`;
+  const id='pf-'+dp;
+  const type=dp==='email'?'email':dp==='years_experience'?'number':dp.includes('website')||['linkedin','github'].includes(dp)?'url':'text';
+  return `<div class="field"><label for="${id}">${label_}${req?' <span class="req" aria-hidden="true">*</span>':''}</label>
+    <input id="${id}" type="${type}" data-p="${dp}" value="${esc(val)}" placeholder="${esc(ph)}" ${req?'required':''}></div>`;
 }
 function efld(f,label_,val,req=false,wide=false){
-  return `<div class="field"${wide?' style="grid-column:1/-1"':''}><label>${label_}${req?' <span class="req">*</span>':''}</label>
-    <input type="text" data-f="${f}" value="${esc(val)}"></div>`;
+  const id='pf-entry-'+(++formFieldSerial)+'-'+f;
+  return `<div class="field"${wide?' style="grid-column:1/-1"':''}><label for="${id}">${label_}${req?' <span class="req" aria-hidden="true">*</span>':''}</label>
+    <input id="${id}" type="text" data-f="${f}" value="${esc(val)}" ${req?'required':''}></div>`;
 }
 function earea(f,label_,arr,hint){
-  return `<div class="field" style="grid-column:1/-1"><label>${label_} <span class="pf-hint">(${hint})</span></label>
-    <textarea data-f="${f}" rows="4">${esc((arr||[]).join('\n'))}</textarea></div>`;
+  const id='pf-entry-'+(++formFieldSerial)+'-'+f;
+  return `<div class="field" style="grid-column:1/-1"><label for="${id}">${label_} <span class="pf-hint">(${hint})</span></label>
+    <textarea id="${id}" data-f="${f}" rows="4">${esc((arr||[]).join('\n'))}</textarea></div>`;
 }
 
 const ENTRY_TPL={
@@ -859,50 +1730,63 @@ function entryCard(sec,e,i){
     +efld('links','Links',(e.links||[]).join(', '),false,true)
     +earea('bullets','What it is / what you built',e.bullets,'one per line');
   return `<div class="pf-card" data-sec="${sec}" data-i="${i}">
-    <button class="rm" title="Remove" onclick="rmEntry('${sec}',${i})">✕ remove</button>
+    <div class="pf-card-head"><button class="rm red" type="button" onclick="rmEntry('${sec}',${i})">Remove ${sec==='experience'?'role':sec==='education'?'education':'project'}</button></div>
     <div class="pf-grid">${body}</div></div>`;
 }
 
 function renderProfileForm(meta){
+  formFieldSerial=0;
   const p=profileDoc.personal||{};
   const secHtml=sec=>(profileDoc[sec]||[]).map((e,i)=>entryCard(sec,e,i)).join('')||
-    `<div class="pf-hint" style="margin-bottom:10px">Nothing here yet — add one.</div>`;
-  document.getElementById('detail').innerHTML=`
-  <div class="pf" id="pf">
-    <div class="detail-head"><div><div class="title">👤 My profile</div>
-      <div class="co">The single source of truth for every CV — saving re-embeds the knowledge base
-      (${profileKb} chunks${meta.total_years_experience!=null?` · ${meta.total_years_experience}y experience`:''}${meta.highest_degree?` · ${meta.highest_degree}`:''}).</div></div>
-      <button class="ghost" onclick="goHome()">← Back</button></div>
+    `<div class="empty" style="padding:26px">Nothing here yet.</div>`;
+  const sourceSummary=`${profileKb} knowledge chunks${meta.total_years_experience!=null?` · ${meta.total_years_experience} years experience`:''}${meta.highest_degree?` · ${meta.highest_degree}`:''}`;
+  document.getElementById('detail').innerHTML=
+    pageHeader('Profile','Candidate profile','This is the source of truth for document claims. Saving re-embeds the local knowledge base and only flags eligible drafts as stale.')+
+    `<form class="pf" id="pf" onsubmit="event.preventDefault();saveProfile()">
+      <div class="notice"><b>Profile source:</b> ${escapeHtml(sourceSummary)}.
+        Profile evidence may be sent to your configured drafting model when you explicitly run a document workflow.</div>
+      <h2>Personal <span class="pf-hint">Name and email are required</span></h2>
+      <div class="pf-grid">
+        ${fld('name','Full name',p.name,true)}${fld('email','Email',p.email,true)}
+        ${fld('phone','Phone',p.phone)}${fld('location','Location',p.location)}
+        ${fld('linkedin','LinkedIn URL',p.linkedin)}${fld('github','GitHub URL',p.github)}
+        ${fld('website','Website URL',p.website)}
+        ${fld('years_experience','Years of experience',p.years_experience??'',false,'Derived from role dates when empty')}
+        <div class="field" style="grid-column:1/-1"><label for="pf-summary">Professional summary</label>
+          <textarea id="pf-summary" data-p="summary" rows="3">${esc(p.summary)}</textarea></div>
+        <div class="field" style="grid-column:1/-1"><label for="pf-interests">Interests and hobbies <span class="pf-hint">(one per line)</span></label>
+          <textarea id="pf-interests" rows="4">${esc((p.interests||[]).join('\n'))}</textarea></div>
+      </div>
 
-    <h2>Personal <span class="pf-hint">name + email are required</span></h2>
-    <div class="pf-grid">
-      ${fld('name','Full name',p.name,true)}${fld('email','Email',p.email,true)}
-      ${fld('phone','Phone',p.phone)}${fld('location','Location',p.location)}
-      ${fld('linkedin','LinkedIn',p.linkedin)}${fld('github','GitHub',p.github)}
-      ${fld('website','Website',p.website)}
-      ${fld('years_experience','Years of experience (optional)',p.years_experience??'',false,'derived from dates if empty')}
-      <div class="field" style="grid-column:1/-1"><label>Professional summary</label>
-        <textarea data-p="summary" rows="3">${esc(p.summary)}</textarea></div>
-      <div class="field" style="grid-column:1/-1"><label>Interests & hobbies <span class="pf-hint">(one per line — gives cover letters personality)</span></label>
-        <textarea id="pf-interests" rows="4">${esc((p.interests||[]).join('\n'))}</textarea></div>
-    </div>
+      <h2><span>Skills <span class="pf-hint">One evidence-rich skill per line</span></span></h2>
+      <label for="pf-skills" class="field-label">Skills and context</label>
+      <textarea id="pf-skills" rows="8">${esc((profileDoc.skills||[]).join('\n'))}</textarea>
 
-    <h2>Skills <span class="pf-hint">one per line — a short "skill — context" line works best</span></h2>
-    <textarea id="pf-skills" rows="8">${esc((profileDoc.skills||[]).join('\n'))}</textarea>
+      <h2>Experience <button type="button" onclick="addEntry('experience')">Add role</button></h2>${secHtml('experience')}
+      <h2>Education <button type="button" onclick="addEntry('education')">Add education</button></h2>${secHtml('education')}
+      <h2>Projects <button type="button" onclick="addEntry('projects')">Add project</button></h2>${secHtml('projects')}
 
-    <h2>Experience <button onclick="addEntry('experience')">+ Add role</button></h2>${secHtml('experience')}
-    <h2>Education <button onclick="addEntry('education')">+ Add education</button></h2>${secHtml('education')}
-    <h2>Projects <button onclick="addEntry('projects')">+ Add project</button></h2>${secHtml('projects')}
+      <details><summary>Additional profile sections</summary><div class="body">
+        <p class="pf-hint">Coursework, awards, activities, publications, certifications, languages, memberships, and conferences are preserved when you save. Their structured editing remains available in the profile source schema.</p>
+        <dl class="counts">${['coursework','awards','activities','publications','certifications','languages','memberships','conferences']
+          .map(key=>`<dt><b>${escapeHtml(labelWords(key))}</b></dt><dd style="margin:0 0 7px">${(profileDoc[key]||[]).length} item${(profileDoc[key]||[]).length===1?'':'s'}</dd>`).join('')}</dl>
+      </div></details>
 
-    <div class="pf-save">
-      <button class="green" id="pf-save-btn" onclick="saveProfile()">💾 Save profile</button>
-      <span class="pf-hint">Saving and embedding happen locally. When drafting, selected profile evidence is sent to your configured LLM.</span>
-    </div>
-  </div>`;
+      <div class="pf-save">
+        <button id="pf-save-btn" class="primary-large" type="submit">Save profile</button>
+        <span class="pf-hint">Saving never regenerates documents. Eligible drafts are marked for an explicit refresh.</span>
+      </div>
+    </form>`;
 }
 
+function labelWords(value){ return String(value||'').replace(/_/g,' ').replace(/\b\w/g,char=>char.toUpperCase()); }
+
 function collectProfile(){
-  const doc={personal:{},skills:lines(document.getElementById('pf-skills').value),
+  // Preserve schema sections that this focused editor does not currently expose.
+  // The earlier implementation rebuilt only five keys and silently discarded
+  // awards, activities, publications, coursework, and other extended evidence.
+  const doc={...profileDoc,personal:{...(profileDoc.personal||{})},
+             skills:lines(document.getElementById('pf-skills').value),
              experience:[],education:[],projects:[]};
   document.querySelectorAll('#pf [data-p]').forEach(el=>{ doc.personal[el.dataset.p]=el.value.trim(); });
   doc.personal.interests=lines(document.getElementById('pf-interests').value);
@@ -922,28 +1806,32 @@ function collectProfile(){
 }
 function addEntry(sec){ profileDoc=collectProfile();
   profileDoc[sec].push(JSON.parse(JSON.stringify(ENTRY_TPL[sec]))); profileDirty=true; renderProfileForm(profileMeta); }
-function rmEntry(sec,i){ if(!confirm('Remove this entry?')) return;
-  profileDoc=collectProfile(); profileDoc[sec].splice(i,1); profileDirty=true; renderProfileForm(profileMeta); }
+async function rmEntry(sec,i){
+  const ok=await confirmAction('Remove profile entry','Remove this entry from the profile? The change is not persisted until you save.','Remove entry',true);
+  if(!ok) return;
+  profileDoc=collectProfile(); profileDoc[sec].splice(i,1); profileDirty=true; renderProfileForm(profileMeta);
+}
 
 async function saveProfile(){
   profileDoc=collectProfile();
   if(!profileDoc.personal.name||!profileDoc.personal.email){
-    toast('Name and email are required',true); return; }
-  const btn=document.getElementById('pf-save-btn');
-  btn.disabled=true; btn.textContent='Re-embedding…';
+    toast('Full name and email are required',true);
+    (!profileDoc.personal.name?document.getElementById('pf-name'):document.getElementById('pf-email'))?.focus();
+    return;
+  }
+  const btn=document.getElementById('pf-save-btn'); if(btn){btn.disabled=true;btn.textContent='Saving and re-embedding…';}
+  setOperation('Saving profile','Validating the document and replacing the local embedding collection…');
   try{
     const res=await requestJson('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({profile:profileDoc})});
-    profileKb=res.chunks||profileKb;
-    profileMeta=res.meta||profileMeta; profileDirty=false;
+    profileKb=res.chunks||profileKb; profileMeta=res.meta||profileMeta; profileDirty=false;
     const nStale=(res.stale_flagged||[]).length;
-    toast(`Profile saved — ${res.chunks} chunks re-embedded`+
-      (nStale?` · ${nStale} existing draft${nStale>1?'s':''} flagged stale`:'')+
-      ((res.warnings||[]).length?` · Note: ${res.warnings[0]}`:''));
-    renderProfileForm(profileMeta);
-    loadEntries();  // surface the new stale badges immediately
-  }catch(e){ toast('Save failed: '+e.message,true); }
-  finally{ const b=document.getElementById('pf-save-btn'); if(b){ b.disabled=false; b.textContent='💾 Save profile'; } }
+    setOperation('Profile saved',
+      `${res.chunks||profileKb} chunks embedded${nStale?` · ${nStale} eligible draft${nStale===1?'':'s'} marked stale`:''}.`,'success');
+    toast(`Profile saved${nStale?` · ${nStale} draft${nStale===1?'':'s'} need refresh`:''}${(res.warnings||[]).length?` · ${res.warnings[0]}`:''}`);
+    renderProfileForm(profileMeta); await loadEntries(); clearOperation(5000);
+  }catch(e){ setOperation('Profile save failed',e.message,'error'); toast('Save failed: '+e.message,true); }
+  finally{ const current=document.getElementById('pf-save-btn'); if(current){current.disabled=false;current.textContent='Save profile';} }
 }
 
 // ---- utils ----
@@ -951,14 +1839,24 @@ function label(s){ return ({pending_review:'Pending review',ready_to_submit:'Rea
   recorded:'Recorded',flagged:'Flagged',rejected:'Not approved',submitted:'Submitted',shortlisted:'Shortlisted',
   interviewing:'Interviewing',offer:'Offer',declined:'Declined',ghosted:'Ghosted'})[s]||s; }
 function escapeHtml(s){ return (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+// The document CSS is generated server-side from the StyleSpec, so it changes only
+// when the style preset does. Swap it in one <style> element rather than appending
+// a copy on every detail render.
+function injectDocCss(css){
+  let el=document.getElementById('doc-css');
+  if(!el){ el=document.createElement('style'); el.id='doc-css'; document.head.appendChild(el); }
+  if(el.textContent!==css) el.textContent=css;
+}
 // Safe inside a double-quoted inline-handler attribute: JSON supplies JS string
 // escaping; HTML-sensitive characters cannot become markup/entities first.
 function jsarg(s){ return JSON.stringify(String(s??''))
   .replace(/&/g,'\\u0026').replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/"/g,'&quot;'); }
 
 document.addEventListener('input',e=>{ if(e.target.closest&&e.target.closest('#pf')) profileDirty=true; });
-document.getElementById('url').addEventListener('keydown',e=>{ if(e.key==='Enter') startApply(); });
-document.getElementById('detail').innerHTML=emptyDetail();
+window.addEventListener('beforeunload',event=>{
+  if(profileDirty){ event.preventDefault(); event.returnValue=''; }
+});
 bootstrap();
 </script>
 </body>

@@ -13,23 +13,30 @@ from __future__ import annotations
 
 import asyncio
 import html as html_lib
+import json
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import markdown as md
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from config import load_config
+from app import documents as docgen
 from app.agents import build_agents
 from app.approvals import ApprovalGate
 from app.llm import LLMClient
 from app.logging_conf import AuditLogger
 from app.mcp_manager import MCPManager
-from app.orchestrator import Orchestrator, canonical_job_url, split_documents
+from app.orchestrator import (
+    Orchestrator,
+    canonical_job_url,
+    combine_documents,
+    split_documents,
+)
 from web.sanitization import sanitize_html
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -86,7 +93,8 @@ async def lifespan(app: FastAPI):
         # The deliberate Approve/Edit/Reject clicks are the human gate here (and are
         # logged), so tool writes issued by the pipeline are auto-allowed.
         approvals = ApprovalGate(cfg.write_prefixes, cfg.read_prefixes, auto_approve=True)
-        llm = LLMClient(cfg.llm_base_url, cfg.llm_api_key, cfg.llm_model)
+        llm = LLMClient(cfg.llm_base_url, cfg.llm_api_key,
+                        cfg.llm_models or cfg.llm_model, logger=logger)
         await asyncio.to_thread(llm.preflight)
 
         manager = MCPManager(cfg.registry, cfg.root)
@@ -196,6 +204,20 @@ class ScreenReq(BaseModel):
 
 class StatusReq(BaseModel):
     status: str
+
+
+class InterviewPrepReq(BaseModel):
+    force: bool = False
+
+
+class ManualDocumentsReq(BaseModel):
+    spec: dict
+    note: str = "manual document edit"
+
+
+class OverrideReq(BaseModel):
+    acknowledged: bool = False
+    reason: str = ""
 
 
 # --- profile (structured KB editing via the profile agent) ---------------------
@@ -451,6 +473,137 @@ async def api_entries():
     return data or {"entries": []}
 
 
+# --- Career Intelligence -----------------------------------------------------
+def _markdown_html(text: str) -> str:
+    return sanitize_html(md.markdown(text, extensions=_MD_EXT)) if text else ""
+
+
+@app.get("/api/career-intelligence")
+async def api_career_intelligence(role_family: str = ""):
+    try:
+        return await state.orch.career_intelligence(role_family.strip())
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get("/api/entries/{entry_id}/skill-intelligence")
+async def api_skill_intelligence(entry_id: str):
+    try:
+        data = await state.orch.skill_intelligence(entry_id)
+    except ValueError as error:
+        if "no entry" in str(error):
+            raise HTTPException(404, str(error)) from error
+        raise HTTPException(500, "Skill Intelligence could not be loaded") from error
+    prep = data.get("interview_prep") or {}
+    data["interview_prep_html"] = _markdown_html(prep.get("content", ""))
+    return data
+
+
+async def _run_skill_refresh(run_id: str, entry_id: str):
+    def on_stage(name: str, message: str = ""):
+        RUNS[run_id].update(stage=name, message=message)
+    try:
+        result = await state.orch.refresh_skill_intelligence(entry_id, on_stage=on_stage)
+        RUNS[run_id].update(status="done", stage="done", result=result)
+    except Exception as error:  # noqa: BLE001 — prior analysis remains intact
+        RUNS[run_id].update(
+            status="error", stage="error", error=(str(error) or type(error).__name__)[:500])
+    finally:
+        _release_entry(entry_id)
+
+
+@app.post("/api/entries/{entry_id}/skill-intelligence/refresh")
+async def api_skill_intelligence_refresh(entry_id: str):
+    _ensure_profile_idle()
+    _ensure_entry_idle(entry_id)
+    await _require_current_status(entry_id, {
+        "recorded", "shortlisted", "flagged", "pending_review", "ready_to_submit",
+        "rejected", "submitted", "interviewing", "offer", "declined", "ghosted",
+    })
+    run_id = _new_run("queued")
+    _claim_entry(entry_id, "refreshing Skill Intelligence")
+    asyncio.create_task(_run_skill_refresh(run_id, entry_id))
+    return {"run_id": run_id}
+
+
+async def _run_interview_prep(run_id: str, entry_id: str, force: bool):
+    def on_stage(name: str, message: str = ""):
+        RUNS[run_id].update(stage=name, message=message)
+    try:
+        result = await state.orch.generate_interview_prep(
+            entry_id, force=force, on_stage=on_stage)
+        RUNS[run_id].update(status="done", stage="done", result=result)
+    except Exception as error:  # noqa: BLE001 — previous cache remains intact
+        RUNS[run_id].update(
+            status="error", stage="error", error=(str(error) or type(error).__name__)[:500])
+    finally:
+        _release_entry(entry_id)
+
+
+@app.post("/api/entries/{entry_id}/interview-prep")
+async def api_interview_prep(entry_id: str, req: InterviewPrepReq | None = None):
+    _ensure_profile_idle()
+    _ensure_entry_idle(entry_id)
+    try:
+        intelligence = await state.orch.skill_intelligence(entry_id)
+    except ValueError as error:
+        if "no entry" in str(error):
+            raise HTTPException(404, str(error)) from error
+        raise HTTPException(409, str(error)) from error
+    force = bool(req.force) if req else False
+    if intelligence.get("interview_prep_valid") and not force:
+        prep = intelligence.get("interview_prep") or {}
+        return {"cached": True, "interview_prep": prep,
+                "interview_prep_html": _markdown_html(prep.get("content", ""))}
+    analysis = intelligence.get("skill_analysis") or {}
+    if analysis.get("status") != "ready":
+        raise HTTPException(409, "Skill Intelligence must be available before interview preparation")
+    run_id = _new_run("queued")
+    _claim_entry(entry_id, "preparing for interview")
+    asyncio.create_task(_run_interview_prep(run_id, entry_id, force))
+    return {"run_id": run_id, "cached": False}
+
+
+async def _run_career_backfill(run_id: str, entry_ids: list[str]):
+    done = []
+    def on_progress(result: dict):
+        done.append(result)
+        RUNS[run_id].update(
+            message=f"analyzed {len(done)}/{len(entry_ids)} legacy application(s)…",
+            partial=list(done))
+    try:
+        result = await state.orch.backfill_skill_intelligence(on_progress=on_progress)
+        RUNS[run_id].update(status="done", stage="done", result=result)
+    except Exception as error:  # noqa: BLE001
+        RUNS[run_id].update(
+            status="error", stage="error", error=(str(error) or type(error).__name__)[:500])
+    finally:
+        ACTIVE_GLOBAL_RUNS.discard("career_backfill")
+        for entry_id in entry_ids:
+            _release_entry(entry_id)
+
+
+@app.post("/api/career-intelligence/backfill")
+async def api_career_backfill():
+    _ensure_profile_idle()
+    if "career_backfill" in ACTIVE_GLOBAL_RUNS:
+        raise HTTPException(409, "Career Intelligence backfill is already running")
+    listed = await state.tracker.call("tracker_list_entries", {})
+    entries = (listed or {}).get("entries", []) if isinstance(listed, dict) else []
+    entry_ids = [entry.get("entry_id") for entry in entries
+                 if entry.get("entry_id") and not entry.get("has_skill_analysis")]
+    if not entry_ids:
+        raise HTTPException(409, "all tracked applications already have Skill Intelligence")
+    for entry_id in entry_ids:
+        _ensure_entry_idle(entry_id)
+    run_id = _new_run("backfill", partial=True)
+    ACTIVE_GLOBAL_RUNS.add("career_backfill")
+    for entry_id in entry_ids:
+        ACTIVE_ENTRY_RUNS[entry_id] = "being analyzed for Career Intelligence"
+    asyncio.create_task(_run_career_backfill(run_id, entry_ids))
+    return {"run_id": run_id}
+
+
 def _docs_of(documents: dict) -> tuple[str, str, str]:
     """(resume, cover_letter, coverage_notes) — split a legacy combined draft if the
     separate fields aren't stored yet."""
@@ -473,6 +626,14 @@ async def api_entry(entry_id: str):
     resume, cover, notes = _docs_of(documents)
     review = documents.get("review_notes", "")
     review_attempts = documents.get("review_attempts") or []
+    skill_intelligence = await api_skill_intelligence(entry_id)
+    page_fit = documents.get("page_fit") or {}
+    override_eligible = bool(
+        documents.get("spec")
+        and documents.get("review_pass") is False
+        and int(documents.get("blocking_count") or 0) == 0
+        and page_fit.get("fits") is True
+    )
     def html(t):
         return sanitize_html(md.markdown(t, extensions=_MD_EXT)) if t else ""
     return {
@@ -487,20 +648,115 @@ async def api_entry(entry_id: str):
                 "quality_score": attempt.get("quality_score"),
                 "confidence": attempt.get("confidence"),
                 "ready": bool(attempt.get("ready")),
+                "blocking_count": attempt.get("blocking_count"),
+                "ats_rate": attempt.get("ats_rate"),
                 "review_html": html(attempt.get("review", "")),
             }
             for attempt in review_attempts
             if isinstance(attempt, dict)
         ],
+        # Deterministic measurements, shown next to the model's own opinion so a
+        # reader can tell which numbers were computed and which were asserted.
+        "ats": documents.get("ats") or None,
+        "page_fit": page_fit or None,
+        "findings": documents.get("findings") or [],
+        "compaction": documents.get("compaction") or None,
+        "has_spec": bool(documents.get("spec")),
+        "spec": documents.get("spec") or None,
+        "override_eligible": override_eligible,
+        # Page-accurate preview built from the same StyleSpec the .docx uses, so
+        # what is reviewed on screen matches the file that gets sent. Entries
+        # drafted before the structured spec existed fall back to the Markdown
+        # view above.
+        **_preview_html(documents.get("spec")),
+        "skill_intelligence": skill_intelligence,
     }
 
 
+def _preview_html(spec: dict | None) -> dict:
+    """Render the stored spec to page-accurate HTML, or nothing if absent."""
+    if not spec:
+        return {"resume_page_html": "", "cover_letter_page_html": "", "document_css": ""}
+    style = state.orch._style()
+    out = {"document_css": docgen.document_css(style)}
+    try:
+        out["resume_page_html"] = docgen.resume_to_html(
+            docgen.ResumeSpec.parse(spec["resume"]), style)
+    except (KeyError, ValueError):
+        out["resume_page_html"] = ""
+    try:
+        out["cover_letter_page_html"] = docgen.cover_letter_to_html(
+            docgen.CoverLetterSpec.parse(spec["cover_letter"]), style)
+    except (KeyError, ValueError):
+        out["cover_letter_page_html"] = ""
+    return out
+
+
+async def _entry_spec(entry_id: str) -> dict:
+    """The stored ApplicationSpec for an entry, or a 404/409 explaining why not."""
+    meta = await state.tracker.call("tracker_get_entry", {"entry_id": entry_id})
+    if isinstance(meta, dict) and meta.get("error"):
+        raise HTTPException(404, meta["error"])
+    docs = await state.tracker.call("tracker_get_documents", {"entry_id": entry_id})
+    stored = docs.get("documents", {}) if isinstance(docs, dict) else {}
+    spec = stored.get("spec")
+    if not spec:
+        raise HTTPException(
+            409, "this entry has no structured document spec — re-run Apply or "
+                 "Refresh to regenerate it")
+    return spec
+
+
+def _docx_response(payload: bytes, filename: str) -> Response:
+    return Response(
+        content=payload,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/entries/{entry_id}/resume.docx")
+async def api_resume_docx(entry_id: str):
+    """Render the résumé to Word on demand.
+
+    The .docx is generated from the stored spec at download time rather than
+    saved at draft time, so a change to the template or style preset applies to
+    every existing entry without spending a single LLM call.
+    """
+    spec = await _entry_spec(entry_id)
+    resume = docgen.ResumeSpec.parse(spec["resume"])
+    style = state.orch._style()
+    return _docx_response(
+        docgen.render_resume_docx(resume, style),
+        docgen.document_filename(resume.name, "RESUME"))
+
+
+@app.get("/api/entries/{entry_id}/cover-letter.docx")
+async def api_cover_letter_docx(entry_id: str):
+    spec = await _entry_spec(entry_id)
+    letter = docgen.CoverLetterSpec.parse(spec["cover_letter"])
+    style = state.orch._style()
+    return _docx_response(
+        docgen.render_cover_letter_docx(letter, style),
+        docgen.document_filename(letter.signature or "Candidate", "COVER LETTER"))
+
+
+@app.get("/api/entries/{entry_id}/resume.txt")
+async def api_resume_text(entry_id: str):
+    """ATS-safe plain text, for pasting into application forms."""
+    spec = await _entry_spec(entry_id)
+    resume = docgen.ResumeSpec.parse(spec["resume"])
+    return Response(content=docgen.resume_to_text(resume), media_type="text/plain")
+
+
 async def _set_status(entry_id: str, status: str, source: str = "human", note: str = "",
-                      reason: str = ""):
+                      reason: str = "", override_reason: str = ""):
+    args = {"entry_id": entry_id, "status": status, "source": source,
+            "note": note, "reason": reason}
+    if override_reason:
+        args["override_reason"] = override_reason
     res = await state.tracker.call(
-        "tracker_update_status",
-        {"entry_id": entry_id, "status": status, "source": source,
-         "note": note, "reason": reason})
+        "tracker_update_status", args)
     if isinstance(res, dict) and res.get("error"):
         raise HTTPException(404, res["error"])
     return res
@@ -545,6 +801,115 @@ async def api_approve(entry_id: str):
             f"(quality {score}, confidence {confidence}); request changes first",
         )
     return await _set_status(entry_id, "ready_to_submit")
+
+
+@app.post("/api/entries/{entry_id}/approve-override")
+async def api_approve_override(entry_id: str, req: OverrideReq):
+    """Human exception for ATS/reviewer judgment, never deterministic safety."""
+    _ensure_entry_idle(entry_id)
+    await _require_current_status(entry_id, {"pending_review"})
+    if not req.acknowledged:
+        raise HTTPException(
+            422, "confirm that you reviewed the documents and accept the remaining warnings")
+    docs = await state.tracker.call("tracker_get_documents", {"entry_id": entry_id})
+    documents = (docs or {}).get("documents", {}) if isinstance(docs, dict) else {}
+    page_fit = documents.get("page_fit") or {}
+    if (not documents.get("spec")
+            or int(documents.get("blocking_count") or 0) != 0
+            or page_fit.get("fits") is not True):
+        raise HTTPException(
+            409, "override is limited to ATS/reviewer thresholds; fix validation "
+                 "findings and page overflow first")
+    reason = req.reason.strip()[:500] or (
+        "Candidate reviewed the final documents and accepted the remaining "
+        "ATS/reviewer warnings.")
+    return await _set_status(
+        entry_id, "ready_to_submit", source="human", override_reason=reason)
+
+
+@app.post("/api/entries/{entry_id}/documents")
+async def api_manual_documents(entry_id: str, req: ManualDocumentsReq):
+    """Save a human-edited structured spec and recompute every mechanical gate."""
+    _ensure_profile_idle()
+    _ensure_entry_idle(entry_id)
+    meta = await _require_current_status(entry_id, {"pending_review", "ready_to_submit"})
+    docs = await state.tracker.call("tracker_get_documents", {"entry_id": entry_id})
+    documents = (docs or {}).get("documents", {}) if isinstance(docs, dict) else {}
+    job_text = documents.get("job_text", "")
+    if not job_text:
+        raise HTTPException(409, "this draft has no stored job posting")
+    profile, _profile_version = await state.orch._load_profile()
+    skill_data = await state.tracker.call(
+        "tracker_get_skill_analysis", {"entry_id": entry_id})
+    analysis = (skill_data or {}).get("skill_analysis") \
+        if isinstance(skill_data, dict) else None
+    requirements = (
+        (analysis or {}).get("observations")
+        or state.orch._stored_requirements(analysis)
+    )
+    raw_spec = json.dumps(req.spec)
+    if len(raw_spec) > 200_000:
+        raise HTTPException(422, "document structure is too large")
+    try:
+        bundle = docgen.assemble(
+            raw_spec,
+            profile=profile,
+            style=state.orch._style(),
+            job_text=job_text,
+            skill_requirements=requirements,
+            job_title=meta.get("position", ""),
+            years_experience=(profile.get("personal") or {}).get("years_experience"),
+            # A manual editor must see exactly what they saved. If it is too
+            # long, keep the page finding visible instead of silently deleting
+            # another human-selected bullet.
+            auto_compact=False,
+        )
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+    documents.pop("human_override", None)
+    documents.update({
+        "resume": bundle.get("resume", ""),
+        "cover_letter": bundle.get("cover_letter", ""),
+        "coverage_notes": bundle.get("coverage_notes", ""),
+        "spec": bundle["spec"],
+        "findings": bundle["findings"],
+        "findings_text": bundle["findings_text"],
+        "blocking_count": bundle["blocking_count"],
+        "ats": bundle["ats"],
+        "page_fit": bundle["page_fit"],
+        "compaction": bundle["compaction"],
+        "draft": combine_documents(bundle),
+        "review_notes": (
+            "Human edit saved. Mechanical validation and ATS coverage were "
+            "recomputed; the prior semantic reviewer verdict no longer applies."),
+        "review_pass": False,
+        "review_quality_score": 0.0,
+        "review_confidence": 0.0,
+        "review_attempts": [],
+    })
+    note = req.note.strip()[:500] or "manual document edit"
+    saved = await state.tracker.call(
+        "tracker_update_documents",
+        {
+            "entry_id": entry_id,
+            "documents": documents,
+            "note": note,
+            "status": "pending_review",
+            "status_source": "revision",
+        },
+        summary=f"Save human-edited application documents for {entry_id}",
+    )
+    if isinstance(saved, dict) and saved.get("error"):
+        raise HTTPException(409, saved["error"])
+    return {
+        "entry": saved,
+        "page_fit": bundle["page_fit"],
+        "ats": bundle["ats"],
+        "blocking_count": bundle["blocking_count"],
+        "override_eligible": (
+            bundle["blocking_count"] == 0 and bundle["page_fit"]["fits"]),
+    }
 
 
 @app.post("/api/entries/{entry_id}/reject")
@@ -601,9 +966,10 @@ async def api_delete(entry_id: str):
 
 
 # --- printable documents (real PDF via the browser's Save-as-PDF) -------------
-# Two separate documents, each with print CSS honoring the cv://guidelines ruleset:
-# the résumé (one page, Letter, 0.5" margins, Calibri, 14pt all-caps name, 12pt ruled
-# section headers, 10pt body) and the cover letter (business-letter format).
+# When a structured spec exists the page is rendered from it with the SAME
+# StyleSpec the .docx uses, so Print-to-PDF and the .docx finally produce the
+# same geometry. Entries drafted before the spec existed keep the older
+# Markdown + hand-written print CSS path below.
 @app.get("/api/entries/{entry_id}/print/{doc}", response_class=HTMLResponse)
 async def api_print(entry_id: str, doc: str):
     if doc not in ("resume", "cover_letter", "cover"):
@@ -612,6 +978,19 @@ async def api_print(entry_id: str, doc: str):
     if isinstance(docs, dict) and docs.get("error"):
         raise HTTPException(404, docs["error"])
     documents = docs.get("documents", {}) if isinstance(docs, dict) else {}
+
+    spec = documents.get("spec")
+    if spec:
+        style = state.orch._style()
+        css = docgen.document_css(style, screen=False)
+        if doc == "resume":
+            body = docgen.resume_to_html(
+                docgen.ResumeSpec.parse(spec["resume"]), style)
+            return HTMLResponse(_page(f"{entry_id} — Résumé", body, css))
+        body = docgen.cover_letter_to_html(
+            docgen.CoverLetterSpec.parse(spec["cover_letter"]), style)
+        return HTMLResponse(_page(f"{entry_id} — Cover letter", body, css))
+
     resume, cover, _ = _docs_of(documents)
     if doc == "resume":
         body = sanitize_html(md.markdown(resume or "*(no résumé)*", extensions=_MD_EXT))

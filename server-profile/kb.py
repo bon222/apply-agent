@@ -15,10 +15,12 @@ import datetime as dt
 import json
 import os
 import re
+import uuid
 
 import chromadb
 import httpx
 from chromadb import EmbeddingFunction, Embeddings
+from chromadb.errors import NotFoundError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(HERE, "data")
@@ -32,7 +34,20 @@ _EMBED_BATCH = 64
 
 # Sections and their entry shapes. `personal` is a dict; the rest are lists.
 LIST_STR_SECTIONS = ("skills",)
-ENTRY_SECTIONS = ("experience", "education", "projects")
+ENTRY_SECTIONS = ("experience", "education", "projects", "activities")
+
+# Flat sections: lists of small records with no bullets. They exist so the
+# résumé's HONORS, CERTIFICATIONS, LANGUAGES, MEMBERSHIPS, PUBLICATIONS and
+# CONFERENCES sections have somewhere to come from — previously they could not
+# be generated at all, because the profile had no field to hold them.
+RECORD_SECTIONS = {
+    "awards": ("name", "organization", "date"),
+    "certifications": ("name", "organization", "date"),
+    "languages": ("language", "proficiency"),
+    "memberships": ("name", "start", "end"),
+}
+# Pre-formatted citation/plain strings.
+TEXT_SECTIONS = ("publications", "conferences", "coursework")
 
 
 class _OllamaEmbedder(EmbeddingFunction):
@@ -58,6 +73,11 @@ _embedding_fn = _OllamaEmbedder()
 _client: chromadb.api.ClientAPI | None = None
 
 
+def embed_texts(texts: list[str]) -> Embeddings:
+    """Embed arbitrary local text with the profile server's configured model."""
+    return _embedding_fn(texts)
+
+
 def _chroma() -> chromadb.api.ClientAPI:
     global _client
     if _client is None:
@@ -80,14 +100,22 @@ def get_collection():
 def empty_profile() -> dict:
     return {
         "personal": {
-            "name": "", "email": "", "phone": "", "location": "",
+            "name": "", "email": "", "phone": "", "location": "", "address": "",
             "linkedin": "", "github": "", "website": "", "summary": "",
             "years_experience": None, "interests": [],
         },
         "skills": [],
-        "experience": [],   # {title, company, location, start, end, bullets: []}
-        "education": [],    # {institution, degree, field, start, end, grade, details: []}
+        "experience": [],   # {title, company, location, start, end, category, descriptor, bullets: []}
+        "education": [],    # {institution, school, degree, field, start, end, grade, study_abroad, details: []}
         "projects": [],     # {name, dates, tech: [], links: [], bullets: []}
+        "activities": [],   # {title, organization, location, start, end, bullets: []}
+        "awards": [],           # {name, organization, date}
+        "certifications": [],   # {name, organization, date}
+        "languages": [],        # {language, proficiency}
+        "memberships": [],      # {name, start, end}
+        "publications": [],     # pre-formatted citation strings
+        "conferences": [],      # pre-formatted citation strings
+        "coursework": [],       # course names, selected per target role
     }
 
 
@@ -133,6 +161,35 @@ def bump_version() -> int:
     return version
 
 
+def _file_snapshot(path: str) -> bytes | None:
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def _write_json_temp(path: str, value: object, token: str) -> str:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{token}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(value, f, indent=2, ensure_ascii=False)
+    return tmp
+
+
+def _restore_file(path: str, snapshot: bytes | None, token: str) -> None:
+    if snapshot is None:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return
+    tmp = f"{path}.{token}.rollback"
+    with open(tmp, "wb") as f:
+        f.write(snapshot)
+    os.replace(tmp, path)
+
+
 def _str_list(value) -> list[str]:
     if not isinstance(value, list):
         return []
@@ -155,8 +212,8 @@ def normalize_profile(raw: dict) -> tuple[dict, list[str]]:
         errors.append("personal must be an object")
         personal_in = {}
     p = prof["personal"]
-    for key in ("name", "email", "phone", "location", "linkedin", "github",
-                "website", "summary"):
+    for key in ("name", "email", "phone", "location", "address", "linkedin",
+                "github", "website", "summary"):
         p[key] = str(personal_in.get(key) or "").strip()
     p["interests"] = _str_list(personal_in.get("interests"))
     years = personal_in.get("years_experience")
@@ -178,16 +235,21 @@ def normalize_profile(raw: dict) -> tuple[dict, list[str]]:
     prof["skills"] = _str_list(raw.get("skills"))
 
     entry_fields = {
-        "experience": ("title", "company", "location", "start", "end"),
-        "education": ("institution", "degree", "field", "start", "end", "grade"),
+        "experience": ("title", "company", "location", "start", "end",
+                       "category", "descriptor"),
+        "education": ("institution", "school", "degree", "field", "start", "end",
+                      "grade", "study_abroad"),
         "projects": ("name", "dates"),
+        "activities": ("title", "organization", "location", "start", "end"),
     }
     entry_required = {
         "experience": ("title", "company"),
         "education": ("institution", "degree"),
         "projects": ("name",),
+        "activities": ("title", "organization"),
     }
-    bullets_key = {"experience": "bullets", "education": "details", "projects": "bullets"}
+    bullets_key = {"experience": "bullets", "education": "details",
+                   "projects": "bullets", "activities": "bullets"}
 
     for section in ENTRY_SECTIONS:
         items = raw.get(section) or []
@@ -207,6 +269,34 @@ def normalize_profile(raw: dict) -> tuple[dict, list[str]]:
             if missing:
                 errors.append(f"{section}[{i}] is missing required field(s): {', '.join(missing)}")
             prof[section].append(entry)
+
+    # Flat record sections — shape-checked, but nothing here is required. A
+    # profile with no awards is normal, not an error.
+    for section, fields in RECORD_SECTIONS.items():
+        items = raw.get(section) or []
+        if not isinstance(items, list):
+            errors.append(f"{section} must be a list")
+            continue
+        for i, item in enumerate(items):
+            if isinstance(item, str):
+                # Accept a bare string for the section's leading field, so
+                # "certifications": ["AWS Solutions Architect"] still works.
+                item = {fields[0]: item}
+            if not isinstance(item, dict):
+                errors.append(f"{section}[{i}] must be an object or a string")
+                continue
+            record = {f: str(item.get(f) or "").strip() for f in fields}
+            if not record[fields[0]]:
+                errors.append(f"{section}[{i}] is missing required field: {fields[0]}")
+                continue
+            prof[section].append(record)
+
+    for section in TEXT_SECTIONS:
+        value = raw.get(section)
+        if value is not None and not isinstance(value, (list, tuple, str)):
+            errors.append(f"{section} must be a list of strings")
+            continue
+        prof[section] = _str_list(value)
 
     return prof, errors
 
@@ -329,6 +419,8 @@ def chunk_profile(profile: dict) -> tuple[list[str], list[str], list[dict]]:
         dates = " – ".join(x for x in (e.get("start"), e.get("end")) if x)
         head = where + (f" ({dates}" + (f", {e['location']})" if e.get("location") else ")") if dates else "")
         add("experience", head)
+        if e.get("descriptor"):
+            add("experience", f"{e.get('company')} — {e['descriptor']}")
         for b in e.get("bullets", []):
             add("experience", f"{e.get('company')} — {e.get('title')}: {b}")
 
@@ -339,6 +431,8 @@ def chunk_profile(profile: dict) -> tuple[list[str], list[str], list[dict]]:
         if e.get("grade"):
             head += f" — {e['grade']}"
         add("education", head)
+        if e.get("study_abroad"):
+            add("education", f"{e.get('institution')} study abroad: {e['study_abroad']}")
         for d in e.get("details", []):
             add("education", f"{e.get('institution')}: {d}")
 
@@ -352,26 +446,162 @@ def chunk_profile(profile: dict) -> tuple[list[str], list[str], list[dict]]:
         for b in pr.get("bullets", []):
             add("projects", f"{pr.get('name')}: {b}")
 
+    for a in profile.get("activities", []):
+        where = f"{a.get('title')} at {a.get('organization')}"
+        dates = " – ".join(x for x in (a.get("start"), a.get("end")) if x)
+        add("activities", where + (f" ({dates})" if dates else ""))
+        for b in a.get("bullets", []):
+            add("activities", f"{a.get('organization')} — {a.get('title')}: {b}")
+
+    for aw in profile.get("awards", []):
+        parts = [aw.get("name"), aw.get("organization"), aw.get("date")]
+        add("awards", "Award: " + ", ".join(x for x in parts if x))
+
+    for c in profile.get("certifications", []):
+        parts = [c.get("name"), c.get("organization"), c.get("date")]
+        add("certifications", "Certification: " + ", ".join(x for x in parts if x))
+
+    for lang in profile.get("languages", []):
+        proficiency = lang.get("proficiency")
+        add("languages", f"Language: {lang.get('language')}"
+                         + (f" ({proficiency})" if proficiency else ""))
+
+    for m in profile.get("memberships", []):
+        dates = " – ".join(x for x in (m.get("start"), m.get("end")) if x)
+        add("memberships", f"Professional membership: {m.get('name')}"
+                           + (f" ({dates})" if dates else ""))
+
+    for pub in profile.get("publications", []):
+        add("publications", f"Publication: {pub}")
+    for conf in profile.get("conferences", []):
+        add("conferences", f"Conference presentation: {conf}")
+    for course in profile.get("coursework", []):
+        add("coursework", f"Coursework: {course}")
+
     return ids, docs, metas
 
 
-def rebuild(profile: dict) -> int:
-    """Re-embed the whole profile and swap the collection. Embeddings are computed
-    BEFORE the old collection is dropped, so an Ollama failure leaves the previous
-    KB intact instead of half-destroyed."""
+def _stage_collection(profile: dict, token: str):
+    """Build a complete temporary collection without touching the active KB."""
     ids, docs, metas = chunk_profile(profile)
     if not docs:
         raise ValueError("profile contains no indexable text")
-    embeddings = _embedding_fn(docs)  # may raise — old collection still whole
+    embeddings = _embedding_fn(docs)
 
     client = _chroma()
+    staging_name = f"{COLLECTION_NAME}-staging-{token}"
+    staging = client.create_collection(
+        name=staging_name,
+        embedding_function=_embedding_fn,
+        metadata={"hnsw:space": "cosine"},
+    )
     try:
-        client.delete_collection(COLLECTION_NAME)
-    except Exception:  # noqa: BLE001 — may not exist yet
+        staging.add(ids=ids, documents=docs, metadatas=metas, embeddings=embeddings)
+    except Exception:
+        try:
+            client.delete_collection(staging_name)
+        except Exception:  # noqa: BLE001 — preserve the original build failure
+            pass
+        raise
+    return client, staging, staging_name, len(ids)
+
+
+def _activate_staging(client, staging, staging_name: str, token: str) -> None:
+    """Swap a complete staging collection into place, restoring the old KB on failure."""
+    backup_name = f"{COLLECTION_NAME}-backup-{token}"
+    try:
+        active = client.get_collection(COLLECTION_NAME, embedding_function=_embedding_fn)
+    except NotFoundError:
+        active = None
+
+    if active is not None:
+        active.modify(name=backup_name)
+    try:
+        staging.modify(name=COLLECTION_NAME)
+    except Exception:
+        if active is not None:
+            active.modify(name=COLLECTION_NAME)
+        try:
+            client.delete_collection(staging_name)
+        except Exception:  # noqa: BLE001 — preserve the activation failure
+            pass
+        raise
+
+    if active is not None:
+        try:
+            client.delete_collection(backup_name)
+        except Exception:
+            # The new active collection is complete; an orphaned backup is safer
+            # than rolling back a successful commit because cleanup failed.
+            pass
+
+
+def _discard_staging(client, staging_name: str) -> None:
+    try:
+        client.delete_collection(staging_name)
+    except Exception:  # noqa: BLE001 — cleanup must not hide the real failure
         pass
-    collection = get_collection()
-    collection.add(ids=ids, documents=docs, metadatas=metas, embeddings=embeddings)
-    return len(ids)
+
+
+def replace_profile(profile: dict) -> tuple[int, int]:
+    """Transactionally replace JSON + version + KB during normal operation.
+
+    Embeddings and the full staging collection are prepared first. File commits
+    are rolled back if either file write or the collection swap fails. The profile
+    server serializes tool access around this operation, so readers never observe
+    the intermediate state. This is failure-atomic, not a crash-recovery journal.
+    """
+    token = uuid.uuid4().hex
+    client, staging, staging_name, chunks = _stage_collection(profile, token)
+    old_profile = _file_snapshot(PROFILE_PATH)
+    old_version = _file_snapshot(VERSION_PATH)
+    version = get_version() + 1
+    profile_tmp = version_tmp = None
+    try:
+        profile_tmp = _write_json_temp(PROFILE_PATH, profile, token)
+        version_tmp = _write_json_temp(VERSION_PATH, {
+            "version": version,
+            "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        }, token)
+        os.replace(profile_tmp, PROFILE_PATH)
+        profile_tmp = None
+        os.replace(version_tmp, VERSION_PATH)
+        version_tmp = None
+        _activate_staging(client, staging, staging_name, token)
+    except Exception as error:
+        rollback_errors = []
+        for path, snapshot in ((PROFILE_PATH, old_profile), (VERSION_PATH, old_version)):
+            try:
+                _restore_file(path, snapshot, token)
+            except Exception as rollback_error:  # noqa: BLE001 — report an inconsistent store
+                rollback_errors.append(f"{path}: {rollback_error}")
+        _discard_staging(client, staging_name)
+        if rollback_errors:
+            raise RuntimeError(
+                "profile update failed and rollback was incomplete: "
+                + "; ".join(rollback_errors)
+            ) from error
+        raise
+    finally:
+        for tmp in (profile_tmp, version_tmp):
+            if tmp:
+                try:
+                    os.remove(tmp)
+                except FileNotFoundError:
+                    pass
+    return chunks, version
+
+
+def rebuild(profile: dict) -> int:
+    """Re-embed and safely swap the KB without changing profile JSON/version."""
+    token = uuid.uuid4().hex
+    client, staging, staging_name, chunks = _stage_collection(profile, token)
+    try:
+        _activate_staging(client, staging, staging_name, token)
+    except Exception:
+        _discard_staging(client, staging_name)
+        raise
+    return chunks
 
 
 if __name__ == "__main__":

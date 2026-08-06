@@ -72,7 +72,7 @@ class MCPTransportIntegrationTests(unittest.IsolatedAsyncioTestCase):
             logger = _Logger()
             approvals = ApprovalGate(
                 ("create_", "update_", "delete_", "mark_"),
-                ("fetch_", "score_", "query_", "get_", "list_", "read_"),
+                ("fetch_", "score_", "query_", "assess_", "get_", "list_", "read_"),
                 auto_approve=True,
             )
             async with MCPManager(registry, CLIENT) as manager:
@@ -82,7 +82,12 @@ class MCPTransportIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual(["tracker", "email"], connected)
                 self.assertIn("tracker_create_entry", manager.tool_map)
+                self.assertIn("tracker_update_skill_analysis", manager.tool_map)
+                self.assertIn("tracker_get_skill_patterns", manager.tool_map)
                 self.assertIn("email_list_messages", manager.tool_map)
+                self.assertTrue(agents["fit"]._allowed("profile_assess_skill_requirements"))
+                self.assertFalse(agents["reviewer"]._allowed(
+                    "profile_assess_skill_requirements"))
 
                 created = await agents["tracker"].call("tracker_create_entry", {
                     "job_url": "https://careers.example.test/jobs/42",
@@ -111,7 +116,7 @@ class MCPTransportIntegrationTests(unittest.IsolatedAsyncioTestCase):
             logger = _Logger()
             approvals = ApprovalGate(
                 ("create_", "update_", "delete_", "mark_"),
-                ("fetch_", "score_", "query_", "get_", "list_", "read_"),
+                ("fetch_", "score_", "query_", "assess_", "get_", "list_", "read_"),
                 auto_approve=False,
                 prompt_fn=lambda _prompt: "n",
                 out=lambda _message: None,
@@ -126,12 +131,55 @@ class MCPTransportIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     "status": "flagged",
                     "documents": {},
                 })
+                denied_analysis = await tracker.call("tracker_update_skill_analysis", {
+                    "entry_id": "app-does-not-exist", "skill_analysis": {}})
                 listed = await tracker.call("tracker_list_entries", {})
 
             self.assertTrue(denied["denied"])
+            self.assertTrue(denied_analysis["denied"])
             self.assertEqual(0, listed["count"])
             self.assertFalse(any(
                 result[1] == "tracker_create_entry" for result in logger.results))
+
+    async def test_approved_skill_analysis_write_succeeds_over_real_tracker_transport(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = _registry("tracker")
+            registry["tracker"]["env"] = {"TRACKER_DB": str(Path(tmp) / "tracker.json")}
+            logger = _Logger()
+            approvals = ApprovalGate(
+                ("create_", "update_", "delete_", "mark_"),
+                ("fetch_", "score_", "query_", "assess_", "get_", "list_", "read_"),
+                auto_approve=True,
+            )
+            async with MCPManager(registry, CLIENT) as manager:
+                await manager.connect_and_verify()
+                await manager.aggregate_tools()
+                tracker = _agents(manager, approvals, logger)["tracker"]
+                created = await tracker.call("tracker_create_entry", {
+                    "job_url": "https://careers.example.test/jobs/skills",
+                    "status": "flagged", "documents": {},
+                })
+                analysis = {
+                    "schema_version": 2, "status": "ready",
+                    "analyzed_at": "2026-07-28T12:00:00+00:00",
+                    "extractor": "hybrid_llm_v2", "role_family": "Engineering",
+                    "evidence_profile_version": 2,
+                    "observations": [{
+                        "canonical_skill": "Kubernetes", "canonical_key": "kubernetes",
+                        "raw_requirement": "Kubernetes required", "importance": "required",
+                        "category": "technical", "extraction_confidence": 0.9,
+                        "evidence_state": "partial", "evidence_score": 0.48,
+                        "evidence_excerpt": "Container deployment",
+                        "assessment_reason": "Related evidence only.",
+                    }],
+                }
+                updated = await tracker.call("tracker_update_skill_analysis", {
+                    "entry_id": created["entry_id"], "skill_analysis": analysis})
+                patterns = await tracker.call(
+                    "tracker_get_skill_patterns", {"role_family": "Engineering"})
+
+            self.assertEqual("ready", updated["skill_analysis_status"])
+            self.assertEqual(1, patterns["all_skills"][0]["application_count"])
 
 
 if __name__ == "__main__":
