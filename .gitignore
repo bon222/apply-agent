@@ -6,45 +6,30 @@ __pycache__/
 .python-version
 .pytest_cache/
 
-# Generated vector stores — rebuilt by each server's kb_build
+# Environment / secrets
+.env
+
+# Generated vector stores — rebuilt by each server's kb build
 **/data/chroma/
 
-# Runtime state — profile version counter, bumped on every profile save
+# Runtime state — regenerated on demand, never part of the source
 server-profile/data/profile_version.json
-
-# Runtime state — the email stub's fake inbox (re-seeded on first run)
 applyagent-client/email_inbox.json
-
-# Environment
-.env
+applyagent-client/tracker_db.json
+applyagent-client/applyagent.log*
 
 # macOS
 .DS_Store
 
-# Archived Project 1 server — kept locally, superseded by server-profile/ + server-jobs/
-server1-profile-fit/
+# Course submissions and superseded coursework — retained locally, not published.
+# The graded report and deck go to Canvas; the repository carries the system itself.
+submission/
+docs/PROJECT4_REPORT.md
 
-# Dev/session artifacts — not part of the project
+# Dev/session artifacts and build scratch — not part of the project
 CLAUDE.md
 .claude/
 .agents/
-
-# Course submissions — retained locally, never published to the repository.
-*.docx
-*.pdf
-*.pptx
-docs/ApplyAgent_Multi-Agent_MCP_Client_Workspace_Plan.md
-docs/SUBMISSION_CHECKLIST.md
-output/
-submission-project3/
-scripts/generate_submission_report.py
-
-# Build/render scratch and session-continuation notes.
 .tmp/
 applyagent-client/HANDOFF.md
-
-# Presentation speaking notes — kept local.
-ApplyAgent - Presenter Guide.md
-
-# Draft report — deliverable shape not yet decided.
-docs/PROJECT4_REPORT.md
+scripts/generate_submission_report.py
